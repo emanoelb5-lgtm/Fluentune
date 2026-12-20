@@ -50,6 +50,15 @@ class LyricsEngineTest {
         val due=LyricsEngine.session(d,null,mapOf(first.q.id to Review(0,0)),0,dueOnly=true)
         assertEquals(listOf(first.q.id),due.map{it.q.id})
     }
+    @Test fun prefersCorrectRecording(){
+        fun track(id:Long,title:String,artist:String,time:Long,synced:Boolean)=
+            LyricsTrack(id,title,artist,"Test album",time,"Original fixture",if(synced)"[00:03.0] Original fixture" else "")
+        val preferred=track(1,"Example Song","Example Artist",180000,true)
+        val longer=track(2,"Example Song","Example Artist",230000,true)
+        val wrongArtist=track(3,"Example Song","Different Artist",180000,true)
+        val noTime=track(4,"Example Song","Example Artist",180000,false)
+        assertEquals(listOf(1L,2L,4L,3L),LyricsCatalog.ranked(listOf(wrongArtist,noTime,longer,preferred),"Example Song","Example Artist",180000).map{it.id})
+    }
     @Test fun historicalTemplates(){
         TraditionalSongs.videos.forEach{
             val doc=TraditionalSongs.template(it.videoId,it.title)!!

@@ -96,7 +96,7 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
                             Text(song.artist,color=Muted,fontSize=13.sp)
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Pill(song.level,color);Pill(song.genre,SoftBlue)}
                             val doc=lyricsStore.load(song.videoId)
-                            Text(if(doc==null)"Adicionar letra/LRC" else "${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=if(doc==null)Muted else Lime,fontSize=12.sp)
+                            Text(if(doc==null)"Buscar letra sincronizada" else "${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=if(doc==null)Muted else Lime,fontSize=12.sp)
                             progress.songScores[song.id]?.let{Text("Melhor resultado: $it%",color=Lime,fontSize=12.sp)}
                         }
                         Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
@@ -125,9 +125,9 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
     if(showImport)AlertDialog(
         onDismissRequest={showImport=false},title={Text("Estudar uma música")},
         text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("Cole um link público do YouTube. Na próxima tela, importe sua letra LRC ou TXT para gerar exercícios reais sobre os trechos cantados.")
+            Text("Cole um link público do YouTube. Na próxima tela, busque a letra pelo título e artista ou importe um LRC compatível com o vídeo.")
             OutlinedTextField(value=input,onValueChange={input=it;invalid=false},label={Text("Link do vídeo")},isError=invalid,supportingText={if(invalid)Text("Use um link válido do YouTube.")},singleLine=true)
-            OutlinedTextField(value=title,onValueChange={title=it.take(80)},label={Text("Nome da música (opcional)")},singleLine=true)
+            OutlinedTextField(value=title,onValueChange={title=it.take(80)},label={Text("Nome da música")},singleLine=true)
         }},
         confirmButton={TextButton(onClick={
             val id=youtubeVideoId(input)

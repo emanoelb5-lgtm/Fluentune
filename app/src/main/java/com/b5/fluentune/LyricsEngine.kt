@@ -4,7 +4,7 @@ import java.security.MessageDigest
 import java.util.Locale
 
 data class LyricLine(val text:String,val startMs:Long?=null,val translation:String="",val autoTranslation:Boolean=false)
-data class LyricsDocument(val videoId:String,val title:String,val lines:List<LyricLine>) {
+data class LyricsDocument(val videoId:String,val title:String,val lines:List<LyricLine>,val source:String="",val referenceDurationMs:Long=0L,val artist:String="") {
     val timedCount get()=lines.count{it.startMs!=null}
     val fullyTimed get()=lines.isNotEmpty()&&timedCount==lines.size
     fun activeIndex(position:Long):Int {

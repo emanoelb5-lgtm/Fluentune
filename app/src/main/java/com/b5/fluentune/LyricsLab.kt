@@ -64,7 +64,7 @@ private suspend fun translateLines(lines:List<LyricLine>,onCount:(Int)->Unit):Li
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LyricsLab(
-    videoId:String,title:String,store:LyricsStore,progress:Progress,onRecord:(List<Question>,List<Boolean?>)->Int,
+    videoId:String,title:String,artist:String,store:LyricsStore,progress:Progress,onRecord:(List<Question>,List<Boolean?>)->Int,
     openVideo:(String)->Unit,onBack:()->Unit,onTheme:(()->Unit)?=null
 ) {
     val context=LocalContext.current
@@ -77,6 +77,7 @@ internal fun LyricsLab(
     var translate by remember {mutableStateOf(true)}
     var repeat by remember {mutableStateOf(false)}
     var showImport by remember {mutableStateOf(false)}
+    var showSearch by remember {mutableStateOf(false)}
     var text by remember {mutableStateOf("")}
     var status by remember {mutableStateOf("")}
     var translateRunning by remember {mutableStateOf(false)}
@@ -102,14 +103,14 @@ internal fun LyricsLab(
         if(store.save(next)){document=next;status=""}
         else status="Não foi possível salvar as letras no aparelho."
     }
-    fun importLyrics(raw:String){
-        val parsed=LyricsParser.parse(videoId,title,raw)
+    fun importLyrics(raw:String,track:LyricsTrack?=null){
+        val parsed=LyricsParser.parse(videoId,track?.title?:title,raw).copy(source=track?.let{"LRCLIB • ${it.id}"}?:document.source,referenceDurationMs=track?.durationMs?:document.referenceDurationMs,artist=track?.artist?:document.artist)
         if(parsed.lines.isEmpty()){status="Nenhuma linha de letra encontrada.";return}
         val merged=parsed.copy(lines=parsed.lines.map{line->
             if(document.lines.any{it.text==line.text&&it.translation==line.translation&&it.autoTranslation})line.copy(autoTranslation=true)else line
         })
         if(store.save(merged)){
-            document=merged;selected=0;mode=if(merged.fullyTimed)0 else 1;showImport=false
+            document=merged;selected=0;mode=if(merged.fullyTimed)0 else 1;showImport=false;showSearch=false
             status="Letra salva: ${merged.lines.size} linhas, ${merged.timedCount} marcadas."
         }else status="Não foi possível salvar a letra."
     }
@@ -154,9 +155,10 @@ internal fun LyricsLab(
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={controller.pause();onBack()}){Icon(Icons.Rounded.ArrowBack,"Voltar")}
             Column(Modifier.weight(1f)){
-                Text(title,fontWeight=FontWeight.Bold,fontSize=18.sp,maxLines=1)
+                Text(document.title.ifBlank{title},fontWeight=FontWeight.Bold,fontSize=18.sp,maxLines=1)
                 Text("Fluentune • Aula com a letra",color=Muted,fontSize=12.sp)
             }
+            IconButton(onClick={controller.pause();showSearch=true},enabled=!translateRunning){Icon(Icons.Rounded.Search,"Buscar letra em LRCLIB")}
             IconButton(onClick={controller.pause();text=LyricsParser.export(document);showImport=true},enabled=!translateRunning){Icon(Icons.Rounded.Edit,"Editar letra")}
         }
     }){pad->
@@ -171,9 +173,10 @@ internal fun LyricsLab(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Tile{
                         Pill("AULA COM A LETRA",SoftBlue)
-                        Text("Adicione a letra desta música",fontWeight=FontWeight.Bold,fontSize=23.sp)
-                        Text("Importe um LRC já sincronizado com esta gravação ou cole a letra que você possui. O Fluentune criará exercícios de escuta, ditado e lacunas a partir dela.",color=Muted,lineHeight=21.sp)
-                        Primary("Importar arquivo LRC ou TXT",{controller.pause();picker.launch(arrayOf("text/*","application/octet-stream","*/*"))},icon=Icons.Rounded.UploadFile)
+                        Text("Encontre a letra desta música",fontWeight=FontWeight.Bold,fontSize=23.sp)
+                        Text("Busque pelo título e artista, selecione a versão sincronizada e estude com a gravação. O Fluentune cria exercícios a partir da letra encontrada.",color=Muted,lineHeight=21.sp)
+                        Primary("Buscar letra sincronizada",{controller.pause();showSearch=true},icon=Icons.Rounded.Search)
+                        OutlinedButton(onClick={controller.pause();picker.launch(arrayOf("text/*","application/octet-stream","*/*"))},modifier=Modifier.fillMaxWidth()){Text("Importar arquivo LRC ou TXT")}
                         OutlinedButton(onClick={text="";showImport=true},modifier=Modifier.fillMaxWidth()){Text("Colar letra")}
                         Text("Formato bilíngue: texto em inglês || tradução em português. O LRC pode conter tempos [mm:ss.xx]. Tudo fica no seu aparelho.",color=Muted,fontSize=12.sp)
                     }
@@ -188,6 +191,10 @@ internal fun LyricsLab(
                     if(onTheme!=null)FilterChip(selected=false,onClick={controller.pause();onTheme()},label={Text("Tema")})
                 }
                 if(status.isNotBlank())Text(status,color=SoftBlue,fontSize=12.sp,maxLines=2)
+                if(document.source.isNotBlank()&&mode==0){
+                    val difference=controller.playback.durationMs>0&&document.referenceDurationMs>0&&kotlin.math.abs(controller.playback.durationMs-document.referenceDurationMs)>2500
+                    Text("Fonte: ${document.source}"+if(difference)" • Duração diferente: confira a sincronização." else "",color=if(difference)Coral else Muted,fontSize=11.sp)
+                }
                 when(mode){
                     0,1->{
                         if(mode==0){
@@ -319,6 +326,7 @@ internal fun LyricsLab(
             }
         }
     }
+    if(showSearch)LyricsSearchDialog(document.title.ifBlank{title},document.artist.ifBlank{artist},controller.playback.durationMs,{track->importLyrics(track.raw,track)},onClose={showSearch=false})
     if(showImport)AlertDialog(onDismissRequest={showImport=false},title={Text("Editar / importar letra")},text={
         Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
             Text("Cole texto ou LRC. Opcionalmente separe cada tradução com ||. As letras não são enviadas nem publicadas.",fontSize=13.sp)

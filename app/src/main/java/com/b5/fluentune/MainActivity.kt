@@ -165,7 +165,7 @@ private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:Lyri
         val title=song?.title?:custom!!.title
         if(themeMode && song!=null) MusicDetail(song,null,musicStore,voiceReady,say,openVideo,onBack={themeMode=false},onPractice={track->session=Session(track.title,SongCatalog.questionsFor(track),songId=track.id)})
         else key(id) {
-            LyricsLab(id,title,lyricsStore,progress,onRecord={questions,answers->
+            LyricsLab(id,title,song?.artist.orEmpty(),lyricsStore,progress,onRecord={questions,answers->
                 val oldXp=progress.xp
                 val new=progress.record(questions,answers,null,songId=song?.id?:"YT-$id")
                 update(new);new.xp-oldXp
