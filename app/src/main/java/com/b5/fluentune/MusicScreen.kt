@@ -7,6 +7,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 @Composable
-internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
+internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStore,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
     var mode by remember{mutableIntStateOf(0)}
     var filter by remember{mutableStateOf("Todas")}
     var imported by remember{mutableStateOf(store.videos())}
@@ -45,13 +46,40 @@ internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->U
         }
         if(mode==1){studio();return@Column}
         Page {
-            Header("Aprenda com música","Ouça músicas reais e transforme o que entendeu em inglês ativo.")
+            Header("Inglês pela letra","Ouça a gravação, acompanhe a letra e aprenda o inglês que realmente é cantado.")
             Tile(color=Color(0xFF314B36)){
-                Pill("BIBLIOTECA • ${SongCatalog.songs.size} AULAS")
-                Text("Cante. Entenda. Use.",fontSize=27.sp,fontWeight=FontWeight.ExtraBold)
-                Text("Escuta global, vocabulário contextual, construção de frases e prática oral. Cada sessão tem um objetivo claro.",color=Foreground,lineHeight=22.sp)
-                Primary("Adicionar minha música",{input="";title="";invalid=false;showImport=true},icon=Icons.Rounded.Add)
+                Pill("MÚSICA • ${SongCatalog.songs.size+TraditionalSongs.videos.size} FAIXAS")
+                Text("Sua música é a sua aula.",fontSize=27.sp,fontWeight=FontWeight.ExtraBold)
+                Text("Acompanhe letras sincronizadas, traduza linhas e treine lacunas, ditados e trechos da gravação.",color=Foreground,lineHeight=22.sp)
+                Primary("Estudar uma música do YouTube",{input="";title="";invalid=false;showImport=true},icon=Icons.Rounded.Add)
             }
+            val documents=lyricsStore.documents()
+            val due=documents.sumOf{LyricsEngine.session(it,null,progress.reviews,progress.day,6000,true).size}
+            Tile {
+                Text("Minha biblioteca de letras",fontWeight=FontWeight.Bold,fontSize=18.sp)
+                Text("${documents.size} letras locais • $due revisões pendentes",color=Muted)
+                documents.take(8).forEach { doc->
+                    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().clickable{
+                        val official=SongCatalog.songs.firstOrNull{it.videoId==doc.videoId}
+                        if(official!=null)onSong(official)else onCustom(SavedVideo(doc.videoId,doc.title))
+                    }.padding(vertical=8.dp)){
+                        Icon(Icons.Rounded.MusicNote,null,tint=Lime);Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)){Text(doc.title,fontWeight=FontWeight.Medium);Text("${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=Muted,fontSize=12.sp)}
+                        Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                    }
+                }
+            }
+            SectionTitle("Letras tradicionais incluídas")
+            TraditionalSongs.videos.forEach{item->
+                Tile(onClick={onCustom(item)}){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        IconBox(Icons.Rounded.LibraryMusic,Color(0xFFFFCE85),54)
+                        Column(Modifier.weight(1f)){Text(item.title,fontWeight=FontWeight.Bold,fontSize=16.sp);Text("Letra histórica bilíngue • marcar tempos da gravação",color=Muted,fontSize=12.sp,lineHeight=18.sp)}
+                        Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                    }
+                }
+            }
+            SectionTitle("Músicas populares")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 listOf("Todas","A1","A2","B1","B2","C1","C2").forEach{code->
                     FilterChip(selected=filter==code,onClick={filter=code},label={Text(code)})
@@ -67,6 +95,8 @@ internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->U
                             Text(song.title,fontSize=18.sp,fontWeight=FontWeight.Bold,lineHeight=22.sp)
                             Text(song.artist,color=Muted,fontSize=13.sp)
                             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Pill(song.level,color);Pill(song.genre,SoftBlue)}
+                            val doc=lyricsStore.load(song.videoId)
+                            Text(if(doc==null)"Adicionar letra/LRC" else "${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=if(doc==null)Muted else Lime,fontSize=12.sp)
                             progress.songScores[song.id]?.let{Text("Melhor resultado: $it%",color=Lime,fontSize=12.sp)}
                         }
                         Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
@@ -81,7 +111,7 @@ internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->U
                             IconBox(Icons.Rounded.PlayCircle,SoftBlue)
                             Column(Modifier.weight(1f).padding(start=12.dp)){
                                 Text(item.title,fontWeight=FontWeight.Bold)
-                                Text("Diário de escuta",color=Muted,fontSize=13.sp)
+                                Text("Estudo com letra e vídeo",color=Muted,fontSize=13.sp)
                             }
                             IconButton(onClick={deleting=item}){Icon(Icons.Rounded.DeleteOutline,"Remover")}
                         }
@@ -95,7 +125,7 @@ internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->U
     if(showImport)AlertDialog(
         onDismissRequest={showImport=false},title={Text("Estudar uma música")},
         text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("Cole um link público do YouTube. O diário guiado permite criar suas próprias anotações e frases; não extrai letras nem gera automaticamente uma prova.")
+            Text("Cole um link público do YouTube. Na próxima tela, importe sua letra LRC ou TXT para gerar exercícios reais sobre os trechos cantados.")
             OutlinedTextField(value=input,onValueChange={input=it;invalid=false},label={Text("Link do vídeo")},isError=invalid,supportingText={if(invalid)Text("Use um link válido do YouTube.")},singleLine=true)
             OutlinedTextField(value=title,onValueChange={title=it.take(80)},label={Text("Nome da música (opcional)")},singleLine=true)
         }},
@@ -106,7 +136,7 @@ internal fun MusicHome(progress:Progress,store:MusicStore,onSong:(SongLesson)->U
                 onCustom(SavedVideo(id,title.ifBlank{"Minha música"}))
             }
         }){Text("Adicionar")}},dismissButton={TextButton(onClick={showImport=false}){Text("Cancelar")}})
-    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Remover música?")},text={Text("O vídeo e suas anotações locais serão removidos da biblioteca.")},confirmButton={TextButton(onClick={store.remove(item.videoId);imported=store.videos();deleting=null}){Text("Remover")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancelar")}})}
+    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Remover música?")},text={Text("O vídeo, as anotações e a letra local serão removidos da biblioteca.")},confirmButton={TextButton(onClick={store.remove(item.videoId);lyricsStore.delete(item.videoId);imported=store.videos();deleting=null}){Text("Remover")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancelar")}})}
 }
 
 @Composable
