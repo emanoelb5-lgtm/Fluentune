@@ -7,4 +7,9 @@
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#0F1719</item>
     </style>
+    <style name="Theme.Fluentune.Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0F1719</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_fluentune</item>
+        <item name="postSplashScreenTheme">@style/Theme.Fluentune</item>
+    </style>
 </resources>

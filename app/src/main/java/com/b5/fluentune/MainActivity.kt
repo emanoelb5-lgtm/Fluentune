@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -53,6 +55,7 @@ private data class Session(val title:String,val questions:List<Question>,val les
 private data class Outcome(val xp:Int=0,val suggested:String?=null)
 
 class MainActivity : ComponentActivity() {
+    private var sharedVideo by mutableStateOf<String?>(null)
     private var tts:TextToSpeech?=null
     private var voiceReady by mutableStateOf(false)
     private val beatPlayer=BeatPlayer()
@@ -68,7 +71,9 @@ class MainActivity : ComponentActivity() {
         speechCallback=null;speechExpected=null
     }
     override fun onCreate(savedInstanceState:Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
+        if(savedInstanceState==null)receiveShare(intent)
         window.statusBarColor=0xFF0F1719.toInt()
         window.navigationBarColor=0xFF0F1719.toInt()
         tts=TextToSpeech(this) { status ->
@@ -80,11 +85,25 @@ class MainActivity : ComponentActivity() {
         val store=ProgressStore(this)
         val musicStore=MusicStore(this)
         val lyricsStore=LyricsStore(this)
+        val tasteStore=MusicTasteStore(this)
         setContent {
             MaterialTheme(colorScheme=Palette) {
-                Fluentune(store, musicStore, lyricsStore, voiceReady, ::say, ::listen, ::openVideo, beatPlaying, ::toggleBeat, ::stopBeat)
+                Fluentune(store, musicStore, lyricsStore, tasteStore, sharedVideo, {sharedVideo=null}, voiceReady, ::say, ::listen, ::openVideo, ::openYouTubeSearch, beatPlaying, ::toggleBeat, ::stopBeat)
             }
         }
+    }
+    override fun onNewIntent(intent:Intent) {
+        super.onNewIntent(intent);setIntent(intent);receiveShare(intent)
+    }
+    private fun receiveShare(intent:Intent?) {
+        if(intent?.action==Intent.ACTION_SEND){
+            val id=YouTubeIntegration.sharedId(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+            if(id!=null)sharedVideo=id else Toast.makeText(this,"Compartilhe um link de vídeo do YouTube.",Toast.LENGTH_SHORT).show()
+        }
+    }
+    private fun openYouTubeSearch(query:String){
+        try{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(YouTubeIntegration.searchUrl(query))).putExtra(Intent.EXTRA_REFERRER,Uri.parse("android-app://"+packageName)))}
+        catch(_:Exception){Toast.makeText(this,"Não foi possível abrir a busca do YouTube.",Toast.LENGTH_SHORT).show()}
     }
     private fun say(text:String, slow:Boolean=false) {
         if(!voiceReady) { Toast.makeText(this,"Instale ou habilite uma voz de inglês nas configurações do Android.",Toast.LENGTH_LONG).show(); return }
@@ -122,8 +141,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:LyricsStore, voiceReady:Boolean, say:(String,Boolean)->Unit, listen:(String,(String)->Unit)->Unit, openVideo:(String)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit) {
+private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:LyricsStore,tasteStore:MusicTasteStore,sharedId:String?,onShareHandled:()->Unit, voiceReady:Boolean, say:(String,Boolean)->Unit, listen:(String,(String)->Unit)->Unit, openVideo:(String)->Unit,openYouTubeSearch:(String)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit) {
     var progress by remember { mutableStateOf(store.load()) }
+    var taste by remember {mutableStateOf(tasteStore.load())}
+    var launching by rememberSaveable {mutableStateOf(true)}
+    var editingTaste by rememberSaveable {mutableStateOf(false)}
+    var sharedImport by rememberSaveable {mutableStateOf<String?>(null)}
     var tab by remember { mutableIntStateOf(2) }
     var level by remember { mutableStateOf(progress.level) }
     var selected by remember { mutableStateOf<Lesson?>(null) }
@@ -135,6 +158,18 @@ private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:Lyri
     fun update(p:Progress) { progress=p; store.save(p) }
     fun startLesson(l:Lesson) { selected=l; if(progress.level!=l.level){level=l.level;update(progress.copy(level=l.level))} }
     fun closeMusic(){selectedSong=null;selectedCustom=null;themeMode=false}
+    if(launching){LaunchTransition{launching=false};return}
+    if(!taste.completed||editingTaste){
+        Onboarding(taste,progress,editing=editingTaste,onExit={editingTaste=false},onDone={newTaste,newLevel,newGoal->
+            taste=newTaste;tasteStore.save(newTaste);level=newLevel
+            if(newLevel!=progress.level||newGoal!=progress.goal)update(progress.copy(level=newLevel,goal=newGoal))
+            editingTaste=false
+        })
+        return
+    }
+    LaunchedEffect(sharedId){
+        if(sharedId!=null){sharedImport=sharedId;onShareHandled()}
+    }
     BackHandler(selected!=null || selectedSong!=null || selectedCustom!=null || session!=null || tab!=2) {
         if(session!=null) confirmExit=true else if(selected!=null) selected=null else if(selectedSong!=null || selectedCustom!=null){if(themeMode)themeMode=false else closeMusic()} else tab=2
     }
@@ -165,7 +200,7 @@ private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:Lyri
         val title=song?.title?:custom!!.title
         if(themeMode && song!=null) MusicDetail(song,null,musicStore,voiceReady,say,openVideo,onBack={themeMode=false},onPractice={track->session=Session(track.title,SongCatalog.questionsFor(track),songId=track.id)})
         else key(id) {
-            LyricsLab(id,title,song?.artist.orEmpty(),lyricsStore,progress,onRecord={questions,answers->
+            LyricsLab(id,title,song?.artist?:custom?.artist.orEmpty(),lyricsStore,progress,onRecord={questions,answers->
                 val oldXp=progress.xp
                 val new=progress.record(questions,answers,null,songId=song?.id?:"YT-$id")
                 update(new);new.xp-oldXp
@@ -183,11 +218,19 @@ private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:Lyri
                 when(tab) {
                     0->Home(progress, onLesson=::startLesson,onLevels={tab=1},onSkill={skill->session=Session(skill?.label?:"Prática adaptativa",progress.skillQuestions(skill))},onMusic={tab=2},onReview={val q=progress.dueQuestions().take(12); if(q.isNotEmpty()) session=Session("Revisão espaçada",q)},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                     1->Trail(progress,level,onLevel={level=it;update(progress.copy(level=it))},onLesson=::startLesson)
-                    2->MusicHome(progress,musicStore,lyricsStore,onSong={selectedSong=it;themeMode=false},onCustom={selectedCustom=it;themeMode=false}){Rhythm(progress,voiceReady,say,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)}
-                    else->Profile(progress,onGoal={update(progress.copy(goal=it))},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
+                    2->MusicHome(progress,musicStore,lyricsStore,taste,onPreferences={editingTaste=true},onSearchYoutube=openYouTubeSearch,onSong={selectedSong=it;themeMode=false},onCustom={selectedCustom=it;themeMode=false}){Rhythm(progress,voiceReady,say,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)}
+                    else->Profile(progress,taste,onPreferences={editingTaste=true},onGoal={update(progress.copy(goal=it))},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                 }
             }
         }
+    }
+    sharedImport?.let{id->
+        val existing=musicStore.videos().firstOrNull{it.videoId==id}
+        val known=SongCatalog.songs.firstOrNull{it.videoId==id}
+        VideoImportDialog(id,existing?.title?:known?.title.orEmpty(),existing?.artist?:known?.artist.orEmpty(),openYouTubeSearch,onSave={item->
+            musicStore.saveVideo(item.videoId,item.title,item.artist)
+            session=null;selected=null;closeMusic();tab=2;selectedCustom=item;sharedImport=null
+        },onClose={sharedImport=null})
     }
 }
 
@@ -196,14 +239,7 @@ internal fun Page(content:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(17.dp),content=content)
 }
 @Composable
-private fun Brand() {
-    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(43.dp).clip(RoundedCornerShape(14.dp)).background(Lime),contentAlignment=Alignment.Center) {
-            Icon(Icons.Rounded.MusicNote,"Fluentune",tint=Ink,modifier=Modifier.size(27.dp))
-        }
-        Text("fluentune.",fontSize=27.sp,fontWeight=FontWeight.Black,letterSpacing=(-1.3).sp)
-    }
-}
+private fun Brand(){FluentuneWordmark()}
 @Composable
 internal fun Header(title:String, subtitle:String) {
     Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -455,7 +491,7 @@ private fun Rhythm(p:Progress,ready:Boolean,say:(String,Boolean)->Unit,beatPlayi
     }
 }
 @Composable
-private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
+private fun Profile(p:Progress,taste:MusicTaste,onPreferences:()->Unit,onGoal:(Int)->Unit,onPlacement:()->Unit) {
     Page {
         Header("Seu progresso","Cada exercício conta. Acompanhe sua evolução.")
         Tile {
@@ -469,6 +505,14 @@ private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.currentStreak}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("Sequência",color=Muted,fontSize=13.sp)}
                 Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.mastered}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("Concluídas",color=Muted,fontSize=13.sp)}
             }
+        }
+        Tile(onClick=onPreferences){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                IconBox(Icons.Rounded.Tune,SoftBlue)
+                Column(Modifier.weight(1f)){Text("Minhas preferências musicais",fontWeight=FontWeight.Bold);Text("${taste.genres.size} gêneros • ${taste.artists.size} artistas",color=Muted,fontSize=13.sp)}
+                Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+            }
+            if(taste.artists.isNotEmpty())Text(taste.artists.take(4).joinToString(" • "),color=Muted,fontSize=12.sp)
         }
         Tile {
             Text("Meta diária",fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -511,7 +555,7 @@ private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
         }
         OutlinedButton(onClick=onPlacement,modifier=Modifier.fillMaxWidth()){Text("Refazer desafio de nível")}
         Text("Seus pontos e sessões ficam armazenados neste aparelho. O reconhecimento de fala é fornecido pelo Android e pode utilizar serviços externos.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
-        Text("Fluentune • Versão 0.3.0",color=Muted,fontSize=12.sp)
+        Text("Fluentune • Versão 0.4.0",color=Muted,fontSize=12.sp)
     }
 }
 

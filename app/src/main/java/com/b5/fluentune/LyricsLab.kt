@@ -144,6 +144,7 @@ internal fun LyricsLab(
         val line=document.lines.getOrNull(i)?:return
         val t=line.startMs
         if(t==null){status="Esta linha ainda não tem tempo. Marque-a no modo Sincronizar.";return}
+        if(!controller.playback.available){status="Aguarde o player ficar pronto e toque em reproduzir.";return}
         controller.playSegment(t,document.clipEnd(i,controller.playback.durationMs),repeat)
     }
     LaunchedEffect(videoId){if(document.lines.isNotEmpty()&&store.load(videoId)==null)store.save(document)}
@@ -165,10 +166,10 @@ internal fun LyricsLab(
         Column(Modifier.padding(pad).fillMaxSize().imePadding().padding(horizontal=12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
             SynchronizedYoutubePlayer(videoId,controller)
             Row(verticalAlignment=Alignment.CenterVertically){
-                Text(if(controller.playback.ready)"${clock(position)} / ${clock(controller.playback.durationMs)}" else "Player oficial",color=Muted,fontSize=12.sp,modifier=Modifier.weight(1f))
+                Text(if(controller.playback.available)"${clock(position)} / ${clock(controller.playback.durationMs)}" else "YouTube • player oficial",color=Muted,fontSize=12.sp,modifier=Modifier.weight(1f))
                 TextButton(onClick={controller.pause();openVideo(videoId)},contentPadding=PaddingValues(4.dp)){Text("Abrir YouTube",fontSize=12.sp)}
             }
-            if(controller.playback.error!=0)Text("Player indisponível (código ${controller.playback.error}). Tente outro vídeo autorizado para reprodução.",color=Coral,fontSize=13.sp,lineHeight=18.sp)
+            
             if(document.lines.isEmpty()){
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Tile{
@@ -227,7 +228,7 @@ internal fun LyricsLab(
                                     val updated=document.mark(selected,position)
                                     if(updated!=null){persist(updated);if(selected<document.lines.lastIndex)selected++}
                                     else status="Este tempo está fora da sequência. Ajuste as linhas vizinhas."
-                                },enabled=controller.playback.ready&&selected in document.lines.indices,modifier=Modifier.weight(1f)){Text("Marcar ${clock(position)}",fontWeight=FontWeight.Bold)}
+                                },enabled=controller.playback.available&&selected in document.lines.indices,modifier=Modifier.weight(1f)){Text("Marcar ${clock(position)}",fontWeight=FontWeight.Bold)}
                                 IconButton(onClick={document.lines.getOrNull(selected)?.startMs?.let{t->document.mark(selected,(t-250).coerceAtLeast(0))?.let(::persist)}},enabled=document.lines.getOrNull(selected)?.startMs!=null){Text("−.25",fontSize=12.sp)}
                                 IconButton(onClick={document.lines.getOrNull(selected)?.startMs?.let{t->document.mark(selected,t+250)?.let(::persist)}},enabled=document.lines.getOrNull(selected)?.startMs!=null){Text("+.25",fontSize=12.sp)}
                             }
@@ -286,7 +287,7 @@ internal fun LyricsLab(
                                 ProgressLine((quizIndex+1).toFloat()/quiz.size,SoftBlue)
                                 Text(q.prompt,fontSize=22.sp,fontWeight=FontWeight.Bold,lineHeight=27.sp)
                                 if(line.startMs!=null){
-                                    Primary("Ouvir trecho original",{listenLine(e.index)},enabled=controller.playback.ready,icon=Icons.Rounded.Headphones)
+                                    Primary("Ouvir trecho original",{listenLine(e.index)},enabled=controller.playback.available,icon=Icons.Rounded.Headphones)
                                 }else Text("Linha não sincronizada. Use os controles do vídeo acima para escutar.",color=Muted,fontSize=12.sp)
                                 FilterChip(selected=repeat,onClick={repeat=!repeat},label={Text("Repetir trecho em loop")})
                                 Tile(color=Raised){

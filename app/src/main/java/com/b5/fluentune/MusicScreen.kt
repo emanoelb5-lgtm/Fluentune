@@ -1,11 +1,5 @@
 package com.b5.fluentune
 
-import android.annotation.SuppressLint
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,121 +15,177 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 
 @Composable
-internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStore,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
+internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStore,taste:MusicTaste,onPreferences:()->Unit,onSearchYoutube:(String)->Unit,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
     var mode by remember{mutableIntStateOf(0)}
     var filter by remember{mutableStateOf("Todas")}
+    var query by remember{mutableStateOf("")}
     var imported by remember{mutableStateOf(store.videos())}
     var showImport by remember{mutableStateOf(false)}
-    var input by remember{mutableStateOf("")}
-    var title by remember{mutableStateOf("")}
-    var invalid by remember{mutableStateOf(false)}
     var deleting by remember{mutableStateOf<SavedVideo?>(null)}
+    val ordered=remember(taste,progress.level){MusicPreferences.order(SongCatalog.songs,taste,progress.level)}
+    val documents=remember(imported){lyricsStore.documents()}
+    val featured=ordered.firstOrNull()
     Column(Modifier.fillMaxSize()){
-        Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=9.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            FilterChip(selected=mode==0,onClick={mode=0},label={Text("Músicas")},leadingIcon={Icon(Icons.Rounded.MusicNote,null)},modifier=Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+            FluentuneWordmark(25);Spacer(Modifier.weight(1f))
+            IconButton(onClick=onPreferences){Icon(Icons.Rounded.Tune,"Preferências musicais",tint=Lime)}
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+            FilterChip(selected=mode==0,onClick={mode=0},label={Text("Descobrir")},leadingIcon={Icon(Icons.Rounded.MusicNote,null)},modifier=Modifier.weight(1f))
             FilterChip(selected=mode==1,onClick={mode=1},label={Text("Estúdio de voz")},leadingIcon={Icon(Icons.Rounded.Headphones,null)},modifier=Modifier.weight(1f))
         }
         if(mode==1){studio();return@Column}
         Page {
-            Header("Inglês pela letra","Ouça a gravação, acompanhe a letra e aprenda o inglês que realmente é cantado.")
-            Tile(color=Color(0xFF314B36)){
-                Pill("MÚSICA • ${SongCatalog.songs.size+TraditionalSongs.videos.size} FAIXAS")
-                Text("Sua música é a sua aula.",fontSize=27.sp,fontWeight=FontWeight.ExtraBold)
-                Text("Acompanhe letras sincronizadas, traduza linhas e treine lacunas, ditados e trechos da gravação.",color=Foreground,lineHeight=22.sp)
-                Primary("Estudar uma música do YouTube",{input="";title="";invalid=false;showImport=true},icon=Icons.Rounded.Add)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){
+                    Text("Inglês no seu ritmo.",fontSize=28.sp,fontWeight=FontWeight.Black,letterSpacing=(-.7).sp,lineHeight=32.sp)
+                    Text("Escolha sua próxima música.",color=Muted,fontSize=14.sp)
+                }
+                Pill("${progress.xp} XP")
             }
-            val documents=lyricsStore.documents()
-            val due=documents.sumOf{LyricsEngine.session(it,null,progress.reviews,progress.day,6000,true).size}
-            Tile {
-                Text("Minha biblioteca de letras",fontWeight=FontWeight.Bold,fontSize=18.sp)
-                Text("${documents.size} letras locais • $due revisões pendentes",color=Muted)
-                documents.take(8).forEach { doc->
-                    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().clickable{
-                        val official=SongCatalog.songs.firstOrNull{it.videoId==doc.videoId}
-                        if(official!=null)onSong(official)else onCustom(SavedVideo(doc.videoId,doc.title))
-                    }.padding(vertical=8.dp)){
-                        Icon(Icons.Rounded.MusicNote,null,tint=Lime);Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)){Text(doc.title,fontWeight=FontWeight.Medium);Text("${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=Muted,fontSize=12.sp)}
-                        Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
-                    }
+            OutlinedTextField(value=query,onValueChange={query=it.take(100)},modifier=Modifier.fillMaxWidth(),singleLine=true,
+                placeholder={Text("Buscar música ou artista")},leadingIcon={Icon(Icons.Rounded.Search,null)},
+                trailingIcon={if(query.isNotBlank())IconButton(onClick={query=""}){Icon(Icons.Rounded.Close,"Limpar busca")}},
+                shape=RoundedCornerShape(18.dp))
+            Row(horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                Button(onClick={onSearchYoutube(query.ifBlank{"música em inglês "+taste.artists.firstOrNull().orEmpty()})},modifier=Modifier.weight(1f).heightIn(min=49.dp),colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Ink),shape=RoundedCornerShape(14.dp)){
+                    Icon(Icons.Rounded.PlayCircle,null,Modifier.size(20.dp));Spacer(Modifier.width(6.dp));Text("Buscar YouTube",fontWeight=FontWeight.Bold,fontSize=13.sp)
+                }
+                OutlinedButton(onClick={showImport=true},modifier=Modifier.weight(1f).heightIn(min=49.dp),shape=RoundedCornerShape(14.dp)){
+                    Icon(Icons.Rounded.Link,null,Modifier.size(19.dp));Spacer(Modifier.width(6.dp));Text("Adicionar link",fontSize=13.sp)
                 }
             }
-            SectionTitle("Letras tradicionais incluídas")
-            TraditionalSongs.videos.forEach{item->
-                Tile(onClick={onCustom(item)}){
+            if(query.isBlank()){
+                if(featured!=null){
+                    SectionTitle("Para você")
+                    Column(Modifier.fillMaxWidth().clip(Round).background(Color(0xFF254238)).clickable{onSong(featured)}){
+                        Box(Modifier.fillMaxWidth().height(176.dp)){
+                            VideoArtwork(featured.videoId,Modifier.fillMaxSize())
+                            Box(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha=.88f)).padding(horizontal=11.dp,vertical=7.dp)){
+                                Text("Aula musical • ${featured.level}",fontWeight=FontWeight.Bold,fontSize=12.sp,color=Lime)
+                            }
+                            Box(Modifier.align(Alignment.BottomEnd).padding(12.dp).size(49.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Lime),contentAlignment=Alignment.Center){Icon(Icons.Rounded.PlayArrow,"Abrir aula",tint=Ink,modifier=Modifier.size(30.dp))}
+                        }
+                        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(featured.title,fontSize=24.sp,fontWeight=FontWeight.Black,lineHeight=29.sp)
+                            Text(featured.artist,color=Muted,fontSize=14.sp)
+                            Text("Escute, acompanhe a letra e pratique.",color=Lime,fontSize=12.sp)
+                        }
+                    }
+                }
+                if(taste.artists.isNotEmpty()||taste.genres.isNotEmpty()){
+                    SectionTitle("Seus gostos","Editar",onPreferences)
+                    if(taste.artists.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        taste.artists.toList().take(30).forEach{artist->
+                            val track=ordered.firstOrNull{MusicPreferences.norm(it.artist)==MusicPreferences.norm(artist)}
+                            Column(Modifier.width(104.dp).clip(RoundedCornerShape(18.dp)).background(Panel).clickable{
+                                if(track!=null){query=artist;filter="Todas"}else onSearchYoutube("$artist official audio")
+                            }.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)){
+                                if(track!=null)VideoArtwork(track.videoId,Modifier.size(72.dp))
+                                else Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF2C4A44)),contentAlignment=Alignment.Center){Text(artist.take(1).uppercase(),fontSize=30.sp,fontWeight=FontWeight.Black,color=Lime)}
+                                Text(artist,fontSize=12.sp,maxLines=2,lineHeight=15.sp,fontWeight=FontWeight.Medium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
+                    }
+                    if(taste.genres.isNotEmpty())Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        taste.genres.forEach{genre->AssistChip(onClick={
+                            if(ordered.any{MusicPreferences.matchesGenre(genre,it.genre)})query=genre else onSearchYoutube("$genre english songs")
+                            filter="Todas"
+                        },label={Text(genre)},leadingIcon={Icon(Icons.Rounded.MusicNote,null,Modifier.size(16.dp))})}
+                    }
+                }else Tile(onClick=onPreferences){
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){IconBox(Icons.Rounded.Tune,Lime);Column(Modifier.weight(1f)){Text("Personalize suas recomendações",fontWeight=FontWeight.Bold);Text("Escolha os gêneros e artistas que você ama.",color=Muted,fontSize=12.sp)};Icon(Icons.Rounded.ChevronRight,null)}
+                }
+                val due=documents.sumOf{LyricsEngine.session(it,null,progress.reviews,progress.day,6000,true).size}
+                SectionTitle("Sua biblioteca")
+                Tile {
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        IconBox(Icons.Rounded.LibraryMusic,Color(0xFFFFCE85),54)
-                        Column(Modifier.weight(1f)){Text(item.title,fontWeight=FontWeight.Bold,fontSize=16.sp);Text("Letra histórica bilíngue • marcar tempos da gravação",color=Muted,fontSize=12.sp,lineHeight=18.sp)}
-                        Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                        IconBox(Icons.Rounded.LibraryMusic,SoftBlue)
+                        Column(Modifier.weight(1f)){Text("${documents.size} letras salvas",fontWeight=FontWeight.Bold,fontSize=17.sp);Text("$due revisões pendentes",color=Muted,fontSize=12.sp)}
+                    }
+                    if(documents.isEmpty())Text("As músicas estudadas aparecem aqui.",color=Muted,fontSize=13.sp)
+                    documents.take(8).forEach { doc->
+                        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable{
+                            val official=SongCatalog.songs.firstOrNull{it.videoId==doc.videoId}
+                            if(official!=null)onSong(official)else onCustom(SavedVideo(doc.videoId,doc.title,doc.artist))
+                        }.padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            VideoArtwork(doc.videoId,Modifier.size(60.dp,42.dp))
+                            Column(Modifier.weight(1f)){Text(doc.title,fontWeight=FontWeight.Medium,maxLines=2);Text("${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=Muted,fontSize=12.sp)}
+                            Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                        }
                     }
                 }
             }
-            SectionTitle("Músicas populares")
+            SectionTitle(if(query.isBlank())"Explore músicas" else "Resultados na biblioteca")
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                listOf("Todas","A1","A2","B1","B2","C1","C2").forEach{code->
-                    FilterChip(selected=filter==code,onClick={filter=code},label={Text(code)})
-                }
+                listOf("Todas","A1","A2","B1","B2","C1","C2").forEach{code->FilterChip(selected=filter==code,onClick={filter=code},label={Text(code)})}
             }
-            val songs=SongCatalog.songs.filter{filter=="Todas"||it.level==filter}
+            val term=MusicPreferences.norm(query)
+            val songs=ordered.filter{song->
+                (filter=="Todas"||song.level==filter)&&(term.isBlank()||MusicPreferences.norm(song.title+" "+song.artist+" "+song.genre).contains(term)||MusicPreferences.matchesGenre(query,song.genre))
+            }
+            if(songs.isEmpty())Tile{
+                Text("Não encontrei essa música no catálogo inicial.",fontWeight=FontWeight.Bold)
+                Text("Busque no YouTube e compartilhe a gravação para o Fluentune.",color=Muted,fontSize=13.sp)
+                Primary("Buscar no YouTube",{onSearchYoutube(query.ifBlank{"english songs"})},icon=Icons.Rounded.Search)
+            }
             songs.forEach{song->
                 val color=Color(Curriculum.levels.first{it.code==song.level}.color)
                 Tile(onClick={onSong(song)}){
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)){
-                        IconBox(Icons.Rounded.MusicNote,color,60)
-                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
-                            Text(song.title,fontSize=18.sp,fontWeight=FontWeight.Bold,lineHeight=22.sp)
-                            Text(song.artist,color=Muted,fontSize=13.sp)
-                            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Pill(song.level,color);Pill(song.genre,SoftBlue)}
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        VideoArtwork(song.videoId,Modifier.size(83.dp,68.dp))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                            Text(song.title,fontSize=17.sp,fontWeight=FontWeight.Bold,lineHeight=21.sp)
+                            Text(song.artist,color=Muted,fontSize=12.sp)
+                            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){Pill(song.level,color);Text(song.genre,color=Muted,fontSize=11.sp,modifier=Modifier.align(Alignment.CenterVertically))}
                             val doc=lyricsStore.load(song.videoId)
-                            Text(if(doc==null)"Buscar letra sincronizada" else "${doc.lines.size} linhas • ${doc.timedCount} marcadas",color=if(doc==null)Muted else Lime,fontSize=12.sp)
+                            Text(if(doc==null)"Encontrar letra" else "${doc.lines.size} linhas • ${doc.timedCount} sincronizadas",color=if(doc==null)Muted else Lime,fontSize=11.sp)
                             progress.songScores[song.id]?.let{Text("Melhor resultado: $it%",color=Lime,fontSize=12.sp)}
                         }
-                        Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                        Icon(Icons.Rounded.PlayCircle,null,tint=Lime)
                     }
                 }
             }
-            if(imported.isNotEmpty()){
+            val personal=imported.filter{term.isBlank()||MusicPreferences.norm(it.title+" "+it.artist).contains(term)}
+            if(personal.isNotEmpty()){
                 SectionTitle("Minhas músicas")
-                imported.forEach { item ->
+                personal.forEach { item ->
                     Tile {
-                        Row(verticalAlignment=Alignment.CenterVertically){
-                            IconBox(Icons.Rounded.PlayCircle,SoftBlue)
-                            Column(Modifier.weight(1f).padding(start=12.dp)){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            VideoArtwork(item.videoId,Modifier.size(75.dp,58.dp))
+                            Column(Modifier.weight(1f).clickable{onCustom(item)}){
                                 Text(item.title,fontWeight=FontWeight.Bold)
-                                Text("Estudo com letra e vídeo",color=Muted,fontSize=13.sp)
+                                Text(item.artist.ifBlank{"Estudo com letra e vídeo"},color=Muted,fontSize=13.sp)
                             }
                             IconButton(onClick={deleting=item}){Icon(Icons.Rounded.DeleteOutline,"Remover")}
                         }
-                        OutlinedButton(onClick={onCustom(item)},modifier=Modifier.fillMaxWidth()){Text("Abrir sessão")}
+                        OutlinedButton(onClick={onCustom(item)},modifier=Modifier.fillMaxWidth()){Text("Abrir aula")}
                     }
                 }
             }
-            Text("Os vídeos são reproduzidos pelo player oficial do YouTube e exigem internet. A disponibilidade, anúncios e legendas dependem da plataforma e de cada titular.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
+            if(query.isBlank()){
+                SectionTitle("Canções tradicionais")
+                TraditionalSongs.videos.forEach{item->
+                    Tile(onClick={onCustom(item)}){
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                            VideoArtwork(item.videoId,Modifier.size(75.dp,58.dp))
+                            Column(Modifier.weight(1f)){Text(item.title,fontWeight=FontWeight.Bold,fontSize=16.sp);Text("Letra bilíngue incluída",color=Muted,fontSize=12.sp)}
+                            Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+                        }
+                    }
+                }
+            }
+            Text("Reprodução pelo player oficial do YouTube. Vídeos e letras dependem da conexão e da disponibilidade de cada versão.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
         }
     }
-    if(showImport)AlertDialog(
-        onDismissRequest={showImport=false},title={Text("Estudar uma música")},
-        text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Text("Cole um link público do YouTube. Na próxima tela, busque a letra pelo título e artista ou importe um LRC compatível com o vídeo.")
-            OutlinedTextField(value=input,onValueChange={input=it;invalid=false},label={Text("Link do vídeo")},isError=invalid,supportingText={if(invalid)Text("Use um link válido do YouTube.")},singleLine=true)
-            OutlinedTextField(value=title,onValueChange={title=it.take(80)},label={Text("Nome da música")},singleLine=true)
-        }},
-        confirmButton={TextButton(onClick={
-            val id=youtubeVideoId(input)
-            if(id==null)invalid=true else{
-                store.saveVideo(id,title);imported=store.videos();showImport=false
-                onCustom(SavedVideo(id,title.ifBlank{"Minha música"}))
-            }
-        }){Text("Adicionar")}},dismissButton={TextButton(onClick={showImport=false}){Text("Cancelar")}})
+    if(showImport)VideoImportDialog(onSearch={q->showImport=false;onSearchYoutube(q)},onSave={item->
+        store.saveVideo(item.videoId,item.title,item.artist);imported=store.videos();showImport=false;onCustom(item)
+    },onClose={showImport=false})
     deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Remover música?")},text={Text("O vídeo, as anotações e a letra local serão removidos da biblioteca.")},confirmButton={TextButton(onClick={store.remove(item.videoId);lyricsStore.delete(item.videoId);imported=store.videos();deleting=null}){Text("Remover")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancelar")}})}
 }
 
@@ -230,51 +280,8 @@ internal fun MusicDetail(song:SongLesson?,custom:SavedVideo?,store:MusicStore,re
     }
 }
 
-/** OS WebView, no JavaScript bridge or audio download. Only validated video IDs are accepted. */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun YoutubeEmbed(rawId:String) {
-    val id=youtubeVideoId(rawId)?:return
-    val context=LocalContext.current
-    val lifecycle=(context as? ComponentActivity)?.lifecycle
-    var failed by remember(id){mutableStateOf(false)}
-    val referer="https://"+context.packageName
-    val url="https://www.youtube.com/embed/$id?playsinline=1&rel=0&cc_load_policy=1"
-    val view=remember(id){
-        WebView(context).apply{
-            setBackgroundColor(android.graphics.Color.BLACK)
-            settings.javaScriptEnabled=true
-            settings.domStorageEnabled=true
-            settings.mediaPlaybackRequiresUserGesture=true
-            settings.allowFileAccess=false
-            settings.allowContentAccess=false
-            settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            webChromeClient=WebChromeClient()
-            webViewClient=object:WebViewClient(){
-                override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest):Boolean {
-                    if(!request.isForMainFrame)return false
-                    val u=request.url
-                    // Video/player navigation stays in the official player. External viewing uses the app button.
-                    return u.scheme!="https" || u.host !in setOf("www.youtube.com","youtube.com","m.youtube.com")
-                }
-                override fun onReceivedError(view:WebView,request:WebResourceRequest,error:android.webkit.WebResourceError){
-                    if(request.isForMainFrame)failed=true
-                }
-            }
-            loadUrl(url,mapOf("Referer" to referer))
-        }
-    }
-    DisposableEffect(view,lifecycle){
-        val observer=LifecycleEventObserver{_,event->
-            when(event){
-                Lifecycle.Event.ON_STOP->{view.onPause();view.stopLoading();view.loadUrl("about:blank")}
-                Lifecycle.Event.ON_START->{view.onResume();if(view.url=="about:blank")view.loadUrl(url,mapOf("Referer" to referer))}
-                else->Unit
-            }
-        }
-        lifecycle?.addObserver(observer)
-        onDispose { lifecycle?.removeObserver(observer);view.stopLoading();view.onPause();view.destroy() }
-    }
-    AndroidView(factory={view},modifier=Modifier.fillMaxWidth().height(235.dp).clip(RoundedCornerShape(14.dp)))
-    if(failed)Text("Não foi possível carregar o player. Verifique a conexão ou abra o vídeo no YouTube.",color=Coral,fontSize=13.sp)
+    val controller=remember(rawId){LyricsController()}
+    SynchronizedYoutubePlayer(rawId,controller)
 }

@@ -1,6 +1,14 @@
-# Fluentune 0.3.1 — aprenda inglês pela letra
+# Fluentune 0.4.0 — aprenda inglês pela letra
 
 Android nativo em português brasileiro. Música é a entrada principal, não um módulo secundário.
+
+## Experiência inicial — 0.4.0
+- SplashScreen nativa do Android, logotipo de onda musical e transição visual curta. Tutorial guiado de primeira abertura.
+- Preferências locais de gêneros (10), artistas (30 sugeridos e nomes personalizados), nível e meta de exercícios. As recomendações da biblioteca priorizam artistas favoritos, gênero e nível. A edição fica no Perfil e no botão de preferências na tela musical.
+- Biblioteca com miniaturas reais de vídeo e busca local por título/artista/gênero. Busca externa oficial do YouTube, sem chave nem scraping. Use Compartilhar → Fluentune para estudar o vídeo escolhido, ou cole um link. O endpoint oEmbed do YouTube sugere título e artista, quando disponíveis; o canal não é tratado como artista.
+- Player IFrame oficial usa origem HTTPS do identificador do aplicativo, referer explícito no iframe, eventos de erro e bloqueio, tempo real, carregamento limitado, tentativa novamente e tratamento de falha da WebView. Não existe reprodução oculta, download de áudio, remoção de anúncios ou captura de legendas.
+- Vídeos cuja incorporação é bloqueada pelo titular precisam de outra gravação. A busca abre o YouTube; não é uma pesquisa Data API dentro do app. A reprodução externa não fornece relógio de sincronização.
+- O workflow inclui teste adicional em emulador do lançamento, preferências, compartilhamento, e observação do player online. A disponibilidade remota do YouTube é registrada separadamente; o APK é publicado independentemente da disponibilidade desse serviço.
 
 ## Aula de música
 
@@ -18,7 +26,7 @@ Android nativo em português brasileiro. Música é a entrada principal, não um
 70 lições, 840 exercícios curriculares, 12 aulas temáticas com 96 exercícios adicionais. As atividades musicais baseadas em letras pessoais são geradas no telefone, portanto sua quantidade depende da biblioteca de letras. A0–C2 organizam assuntos, não constituem certificação nem garantia de fluência.
 
 ## Build
-JDK 17, SDK 36, Gradle 8.11.1 e AGP 8.10.1. O workflow baixa o badge oficial para cumprir a atribuição, roda `testDebugUnitTest lintDebug assembleDebug` e publica o APK e checksum em uma pré-release. Assinatura de depuração de avaliação; builds novos podem exigir desinstalação se a chave mudar. Antes de publicar, configure assinatura persistente.
+JDK 17, SDK 36, Gradle 8.11.1 e AGP 8.10.1. O workflow baixa o badge oficial para cumprir a atribuição, roda `testDebugUnitTest lintDebug assembleDebug` e publica o APK e checksum em uma pré-release. Assinatura de depuração de avaliação; builds novos podem exigir desinstalação se a chave mudar. Desinstalar apaga dados locais; não desinstale sem considerar isso. Antes de publicar, configure assinatura persistente.
 
 ## Referências técnicas
 - [API LRCLIB](https://lrclib.net/docs)
