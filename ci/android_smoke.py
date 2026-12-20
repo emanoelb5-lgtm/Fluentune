@@ -76,13 +76,16 @@ def main():
     print("PASS: YouTube share reaches a real learning session.")
     # Remote playback is a separate observation, not a forced pass for external-network restrictions.
     web_found=False
-    for _ in range(5):
+    native_play=False
+    for _ in range(8):
         nodes=dump()
         web=next((n for n in nodes if n.attrib.get("class")=="android.webkit.WebView"),None)
-        if web is not None:
-            web_found=True;tap(web);break
+        web_found=web_found or web is not None
+        control=match(nodes,"Reproduzir no Fluentune")
+        if control is not None:
+            native_play=True;tap(control);break
         time.sleep(2)
-    print("Official WebView present:",web_found)
+    print("Official WebView present:",web_found,"Native play requested:",native_play)
     observed=[]
     for _ in range(7):
         nodes=dump()

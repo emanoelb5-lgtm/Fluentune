@@ -85,6 +85,7 @@ internal class LyricsController {
         clipStartMs=start;clipEndMs=end?.takeIf{it>start};loop=repeat&&clipEndMs!=null;clipWaitForSeek=clipEndMs!=null;seekGraceUntil=SystemClock.elapsedRealtime()+1600
         command("ftSeek(${start/1000.0}, true)")
     }
+    fun play(){clearClip();if(playback.available)command("ftPlay()")}
     fun pause(){clearClip();if(playback.available)command("ftPause()")}
     fun clearClip(){clipStartMs=null;clipEndMs=null;loop=false;clipWaitForSeek=false}
     fun detach(target:WebView){if(view===target){view=null;pollInFlight=false;clearClip();playback=Playback();nativeError=0}}
@@ -119,6 +120,7 @@ function onYouTubeIframeAPIReady(){
 }
 function ftSnapshot(){try{return JSON.stringify({ready:ftReady,error:ftError,blocked:ftBlocked,time:ftReady?player.getCurrentTime():0,duration:ftReady?player.getDuration():0,state:ftReady?player.getPlayerState():-1});}catch(e){return JSON.stringify({ready:false,error:ftError,blocked:ftBlocked});}}
 function ftSeek(sec,play){if(ftReady){ftBlocked=false;player.seekTo(sec,true);if(play)player.playVideo();}}
+function ftPlay(){if(ftReady){ftBlocked=false;player.playVideo();}}
 function ftPause(){if(ftReady){player.pauseVideo();}}
 </script><script src="https://www.youtube.com/iframe_api" onerror="ftError=-2"></script></body></html>
 """.trimIndent()}
@@ -205,7 +207,17 @@ function ftPause(){if(ftReady){player.pauseVideo();}}
                 Text("Conectando ao player do YouTube…",color=Muted,fontSize=12.sp,modifier=Modifier.weight(1f))
                 TextButton(onClick={attempt++},contentPadding=PaddingValues(3.dp)){Text("Tentar de novo",fontSize=11.sp)}
             }
-            p.blocked->Text("Toque em reproduzir dentro do vídeo para autorizar o áudio.",color=SoftBlue,fontSize=12.sp)
+        }
+        if(p.available){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                FilledTonalButton(onClick={if(p.playing)controller.pause() else controller.play()},contentPadding=PaddingValues(horizontal=13.dp,vertical=4.dp),modifier=Modifier.heightIn(min=40.dp)){
+                    Icon(if(p.playing)Icons.Rounded.Pause else Icons.Rounded.PlayArrow,null,Modifier.size(20.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if(p.playing)"Pausar no Fluentune" else "Reproduzir no Fluentune",fontSize=12.sp)
+                }
+                if(p.blocked)Text("Toque no vídeo para autorizar o áudio.",fontSize=11.sp,color=SoftBlue,modifier=Modifier.weight(1f))
+                else Text(if(p.playing)"Reproduzindo" else "Player conectado",fontSize=11.sp,color=Muted,modifier=Modifier.weight(1f))
+            }
         }
     }
 }

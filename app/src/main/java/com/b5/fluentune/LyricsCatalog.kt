@@ -50,7 +50,7 @@ object LyricsCatalog {
         val connection=(url.openConnection() as HttpURLConnection).apply{
             requestMethod="GET";connectTimeout=12000;readTimeout=16000
             instanceFollowRedirects=false
-            setRequestProperty("User-Agent","Fluentune/0.4.1 (https://github.com/emanoelb5-lgtm/Fluentune)")
+            setRequestProperty("User-Agent","Fluentune/0.4.2 (https://github.com/emanoelb5-lgtm/Fluentune)")
             setRequestProperty("Accept","application/json")
         }
         try{

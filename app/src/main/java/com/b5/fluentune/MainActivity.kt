@@ -557,7 +557,7 @@ private fun Profile(p:Progress,taste:MusicTaste,onPreferences:()->Unit,onGoal:(I
         }
         OutlinedButton(onClick=onPlacement,modifier=Modifier.fillMaxWidth()){Text("Refazer desafio de nível")}
         Text("Seus pontos e sessões ficam armazenados neste aparelho. O reconhecimento de fala é fornecido pelo Android e pode utilizar serviços externos.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
-        Text("Fluentune • Versão 0.4.1",color=Muted,fontSize=12.sp)
+        Text("Fluentune • Versão 0.4.2",color=Muted,fontSize=12.sp)
     }
 }
 
