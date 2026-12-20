@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStore,taste:MusicTaste,onPreferences:()->Unit,onSearchYoutube:(String)->Unit,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
+internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStore,taste:MusicTaste,onFavorite:(String)->Unit,onPreferences:()->Unit,onSearchYoutube:(String)->Unit,onSong:(SongLesson)->Unit,onCustom:(SavedVideo)->Unit,studio:@Composable ()->Unit) {
     var mode by remember{mutableIntStateOf(0)}
     var filter by remember{mutableStateOf("Todas")}
     var query by remember{mutableStateOf("")}
@@ -101,6 +101,27 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
                 }else Tile(onClick=onPreferences){
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){IconBox(Icons.Rounded.Tune,Lime);Column(Modifier.weight(1f)){Text("Personalize suas recomendações",fontWeight=FontWeight.Bold);Text("Escolha os gêneros e artistas que você ama.",color=Muted,fontSize=12.sp)};Icon(Icons.Rounded.ChevronRight,null)}
                 }
+                val favoriteSongs=ordered.filter{it.videoId in taste.favoriteVideoIds}
+                val favoriteCustom=imported.filter{it.videoId in taste.favoriteVideoIds&&favoriteSongs.none{song->song.videoId==it.videoId}}
+                if(favoriteSongs.isNotEmpty()||favoriteCustom.isNotEmpty()){
+                    SectionTitle("Suas favoritas")
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        favoriteSongs.forEach{song->
+                            Column(Modifier.width(150.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable{onSong(song)}.padding(9.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                VideoArtwork(song.videoId,Modifier.fillMaxWidth().height(85.dp))
+                                Text(song.title,fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2)
+                                Text(song.artist,color=Muted,fontSize=12.sp,maxLines=1)
+                            }
+                        }
+                        favoriteCustom.forEach{song->
+                            Column(Modifier.width(150.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable{onCustom(song)}.padding(9.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                VideoArtwork(song.videoId,Modifier.fillMaxWidth().height(85.dp))
+                                Text(song.title,fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=2)
+                                Text(song.artist,color=Muted,fontSize=12.sp,maxLines=1)
+                            }
+                        }
+                    }
+                }
                 val due=documents.sumOf{LyricsEngine.session(it,null,progress.reviews,progress.day,6000,true).size}
                 SectionTitle("Sua biblioteca")
                 Tile {
@@ -147,7 +168,10 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
                             Text(if(doc==null)"Encontrar letra" else "${doc.lines.size} linhas • ${doc.timedCount} sincronizadas",color=if(doc==null)Muted else Lime,fontSize=11.sp)
                             progress.songScores[song.id]?.let{Text("Melhor resultado: $it%",color=Lime,fontSize=12.sp)}
                         }
-                        Icon(Icons.Rounded.PlayCircle,null,tint=Lime)
+                        IconButton(onClick={onFavorite(song.videoId)}){
+                            val favorite=song.videoId in taste.favoriteVideoIds
+                            Icon(if(favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(favorite)"Remover dos favoritos" else "Favoritar música",tint=if(favorite)Lime else Muted)
+                        }
                     }
                 }
             }
@@ -161,6 +185,10 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
                             Column(Modifier.weight(1f).clickable{onCustom(item)}){
                                 Text(item.title,fontWeight=FontWeight.Bold)
                                 Text(item.artist.ifBlank{"Estudo com letra e vídeo"},color=Muted,fontSize=13.sp)
+                            }
+                            IconButton(onClick={onFavorite(item.videoId)}){
+                                val favorite=item.videoId in taste.favoriteVideoIds
+                                Icon(if(favorite)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(favorite)"Remover dos favoritos" else "Favoritar música",tint=if(favorite)Lime else Muted)
                             }
                             IconButton(onClick={deleting=item}){Icon(Icons.Rounded.DeleteOutline,"Remover")}
                         }
@@ -186,7 +214,7 @@ internal fun MusicHome(progress:Progress,store:MusicStore,lyricsStore:LyricsStor
     if(showImport)VideoImportDialog(onSearch={q->showImport=false;onSearchYoutube(q)},onSave={item->
         store.saveVideo(item.videoId,item.title,item.artist);imported=store.videos();showImport=false;onCustom(item)
     },onClose={showImport=false})
-    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Remover música?")},text={Text("O vídeo, as anotações e a letra local serão removidos da biblioteca.")},confirmButton={TextButton(onClick={store.remove(item.videoId);lyricsStore.delete(item.videoId);imported=store.videos();deleting=null}){Text("Remover")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancelar")}})}
+    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Remover música?")},text={Text("O vídeo, as anotações e a letra local serão removidos da biblioteca.")},confirmButton={TextButton(onClick={store.remove(item.videoId);lyricsStore.delete(item.videoId);if(item.videoId in taste.favoriteVideoIds)onFavorite(item.videoId);imported=store.videos();deleting=null}){Text("Remover")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancelar")}})}
 }
 
 @Composable

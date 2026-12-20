@@ -44,7 +44,7 @@ private object VideoThumbnails{
                 try{
                     connection=(URL(url).openConnection() as HttpURLConnection).apply{
                         connectTimeout=6000;readTimeout=7000;instanceFollowRedirects=false
-                        setRequestProperty("User-Agent","Fluentune/0.4.0")
+                        setRequestProperty("User-Agent","Fluentune/0.4.1")
                     }
                     if(connection.responseCode!=200)return@withContext null
                     val bytes=connection.inputStream.use{input->

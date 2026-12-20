@@ -5,7 +5,7 @@ import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
-data class MusicTaste(val genres:Set<String> = emptySet(),val artists:Set<String> = emptySet(),val completed:Boolean=false)
+data class MusicTaste(val genres:Set<String> = emptySet(),val artists:Set<String> = emptySet(),val completed:Boolean=false,val favoriteVideoIds:Set<String> = emptySet())
 
 data class GenreChoice(val title:String,val detail:String)
 object MusicPreferences {
@@ -32,7 +32,8 @@ object MusicPreferences {
         val genre=if(taste.genres.any{matchesGenre(it,song.genre)})40 else 0
         val levels=listOf("A0","A1","A2","B1","B2","C1","C2")
         val distance=abs(levels.indexOf(level).coerceAtLeast(0)-levels.indexOf(song.level).coerceAtLeast(0))
-        return artist+genre+maxOf(0,12-distance*3)
+        val favorite=if(song.videoId in taste.favoriteVideoIds)180 else 0
+        return favorite+artist+genre+maxOf(0,12-distance*3)
     }
     fun order(songs:List<SongLesson>,taste:MusicTaste,level:String):List<SongLesson> =
         songs.sortedByDescending{preferenceScore(it,taste,level)}
@@ -41,6 +42,6 @@ object MusicPreferences {
 }
 class MusicTasteStore(context:Context){
     private val prefs=context.getSharedPreferences("fluentune_taste_v1",Context.MODE_PRIVATE)
-    fun load()=MusicTaste(prefs.getStringSet("genres",emptySet()).orEmpty().toSet(),prefs.getStringSet("artists",emptySet()).orEmpty().toSet(),prefs.getBoolean("completed",false))
-    fun save(taste:MusicTaste){prefs.edit().putStringSet("genres",taste.genres.toSet()).putStringSet("artists",taste.artists.toSet()).putBoolean("completed",taste.completed).apply()}
+    fun load()=MusicTaste(prefs.getStringSet("genres",emptySet()).orEmpty().toSet(),prefs.getStringSet("artists",emptySet()).orEmpty().toSet(),prefs.getBoolean("completed",false),prefs.getStringSet("favorite_videos",emptySet()).orEmpty().filter{youtubeVideoId(it)==it}.toSet())
+    fun save(taste:MusicTaste){prefs.edit().putStringSet("genres",taste.genres.toSet()).putStringSet("artists",taste.artists.toSet()).putBoolean("completed",taste.completed).putStringSet("favorite_videos",taste.favoriteVideoIds.filter{youtubeVideoId(it)==it}.toSet()).apply()}
 }

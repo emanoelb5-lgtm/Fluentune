@@ -54,12 +54,15 @@ def main():
     wait_for("Quem você escuta?")
     tap_text("Bob Marley",scroll=True)
     tap_text("Continuar")
+    wait_for("Quais músicas você ama?")
+    tap_text("Three Little Birds",scroll=True)
+    tap_text("Continuar")
     wait_for("Seu ritmo de estudo")
     tap_text("Entrar no Fluentune")
     wait_for("Inglês no seu ritmo")
     time.sleep(2)
     prefs=adb("shell","run-as",PACKAGE,"cat","shared_prefs/fluentune_taste_v1.xml")
-    assert "Reggae" in prefs and "Bob Marley" in prefs and 'name="completed" value="true"' in prefs,prefs
+    assert "Reggae" in prefs and "Bob Marley" in prefs and "HNBCVM4KbUM" in prefs and 'name="completed" value="true"' in prefs,prefs
     print("PASS: first launch and selected genres/artists saved.")
     print(adb("shell","am","force-stop",PACKAGE))
     adb("shell","am","start","-W","-n",ACTIVITY)

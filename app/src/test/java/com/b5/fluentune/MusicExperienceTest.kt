@@ -25,6 +25,7 @@ class MusicExperienceTest{
         assertEquals(target,MusicPreferences.order(starting,taste,"A0").first())
         val reggae=MusicPreferences.order(starting,MusicTaste(genres=setOf("Reggae")),"B1").first()
         assertEquals("Reggae",reggae.genre)
+        assertEquals(reggae,MusicPreferences.order(starting,taste.copy(favoriteVideoIds=setOf(reggae.videoId)),"A0").first())
         assertTrue(MusicPreferences.matchesGenre("Folk / acústico","Rock acústico"))
         assertTrue(MusicPreferences.matchesGenre("Soul / R&B","Soul / balada"))
     }

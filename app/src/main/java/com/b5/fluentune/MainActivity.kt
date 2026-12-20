@@ -218,7 +218,9 @@ private fun Fluentune(store:ProgressStore,musicStore:MusicStore,lyricsStore:Lyri
                 when(tab) {
                     0->Home(progress, onLesson=::startLesson,onLevels={tab=1},onSkill={skill->session=Session(skill?.label?:"Prática adaptativa",progress.skillQuestions(skill))},onMusic={tab=2},onReview={val q=progress.dueQuestions().take(12); if(q.isNotEmpty()) session=Session("Revisão espaçada",q)},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                     1->Trail(progress,level,onLevel={level=it;update(progress.copy(level=it))},onLesson=::startLesson)
-                    2->MusicHome(progress,musicStore,lyricsStore,taste,onPreferences={editingTaste=true},onSearchYoutube=openYouTubeSearch,onSong={selectedSong=it;themeMode=false},onCustom={selectedCustom=it;themeMode=false}){Rhythm(progress,voiceReady,say,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)}
+                    2->MusicHome(progress,musicStore,lyricsStore,taste,onFavorite={id->
+                        taste=taste.copy(favoriteVideoIds=if(id in taste.favoriteVideoIds)taste.favoriteVideoIds-id else taste.favoriteVideoIds+id);tasteStore.save(taste)
+                    },onPreferences={editingTaste=true},onSearchYoutube=openYouTubeSearch,onSong={selectedSong=it;themeMode=false},onCustom={selectedCustom=it;themeMode=false}){Rhythm(progress,voiceReady,say,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)}
                     else->Profile(progress,taste,onPreferences={editingTaste=true},onGoal={update(progress.copy(goal=it))},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                 }
             }
@@ -509,7 +511,7 @@ private fun Profile(p:Progress,taste:MusicTaste,onPreferences:()->Unit,onGoal:(I
         Tile(onClick=onPreferences){
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 IconBox(Icons.Rounded.Tune,SoftBlue)
-                Column(Modifier.weight(1f)){Text("Minhas preferências musicais",fontWeight=FontWeight.Bold);Text("${taste.genres.size} gêneros • ${taste.artists.size} artistas",color=Muted,fontSize=13.sp)}
+                Column(Modifier.weight(1f)){Text("Minhas preferências musicais",fontWeight=FontWeight.Bold);Text("${taste.genres.size} gêneros • ${taste.artists.size} artistas • ${taste.favoriteVideoIds.size} músicas",color=Muted,fontSize=13.sp)}
                 Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
             }
             if(taste.artists.isNotEmpty())Text(taste.artists.take(4).joinToString(" • "),color=Muted,fontSize=12.sp)
@@ -555,7 +557,7 @@ private fun Profile(p:Progress,taste:MusicTaste,onPreferences:()->Unit,onGoal:(I
         }
         OutlinedButton(onClick=onPlacement,modifier=Modifier.fillMaxWidth()){Text("Refazer desafio de nível")}
         Text("Seus pontos e sessões ficam armazenados neste aparelho. O reconhecimento de fala é fornecido pelo Android e pode utilizar serviços externos.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
-        Text("Fluentune • Versão 0.4.0",color=Muted,fontSize=12.sp)
+        Text("Fluentune • Versão 0.4.1",color=Muted,fontSize=12.sp)
     }
 }
 

@@ -31,7 +31,7 @@ object YouTubeIntegration{
         val http=(endpoint.openConnection() as HttpURLConnection).apply{
             requestMethod="GET";connectTimeout=7000;readTimeout=9000;instanceFollowRedirects=false
             setRequestProperty("Accept","application/json")
-            setRequestProperty("User-Agent","Fluentune/0.4.0 (https://github.com/emanoelb5-lgtm/Fluentune)")
+            setRequestProperty("User-Agent","Fluentune/0.4.1 (https://github.com/emanoelb5-lgtm/Fluentune)")
         }
         try{
             val status=http.responseCode

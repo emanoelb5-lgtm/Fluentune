@@ -1,10 +1,10 @@
-# Fluentune 0.4.0 — aprenda inglês pela letra
+# Fluentune 0.4.1 — aprenda inglês pela letra
 
 Android nativo em português brasileiro. Música é a entrada principal, não um módulo secundário.
 
-## Experiência inicial — 0.4.0
+## Experiência inicial — 0.4.1
 - SplashScreen nativa do Android, logotipo de onda musical e transição visual curta. Tutorial guiado de primeira abertura.
-- Preferências locais de gêneros (10), artistas (30 sugeridos e nomes personalizados), nível e meta de exercícios. As recomendações da biblioteca priorizam artistas favoritos, gênero e nível. A edição fica no Perfil e no botão de preferências na tela musical.
+- Preferências locais de gêneros (10), artistas (30 sugeridos e nomes personalizados), músicas favoritas individuais, nível e meta de exercícios. As recomendações da biblioteca priorizam faixas favoritas, artistas favoritos, gênero e nível. A edição fica no Perfil e no botão de preferências na tela musical.
 - Biblioteca com miniaturas reais de vídeo e busca local por título/artista/gênero. Busca externa oficial do YouTube, sem chave nem scraping. Use Compartilhar → Fluentune para estudar o vídeo escolhido, ou cole um link. O endpoint oEmbed do YouTube sugere título e artista, quando disponíveis; o canal não é tratado como artista.
 - Player IFrame oficial usa origem HTTPS do identificador do aplicativo, referer explícito no iframe, eventos de erro e bloqueio, tempo real, carregamento limitado, tentativa novamente e tratamento de falha da WebView. Não existe reprodução oculta, download de áudio, remoção de anúncios ou captura de legendas.
 - Vídeos cuja incorporação é bloqueada pelo titular precisam de outra gravação. A busca abre o YouTube; não é uma pesquisa Data API dentro do app. A reprodução externa não fornece relógio de sincronização.

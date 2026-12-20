@@ -117,11 +117,12 @@ internal fun Onboarding(initial:MusicTaste,progress:Progress,editing:Boolean=fal
     var step by rememberSaveable(editing){mutableIntStateOf(if(editing)1 else 0)}
     var genres by remember {mutableStateOf(initial.genres)}
     var artists by remember {mutableStateOf(initial.artists)}
+    var favorites by remember{mutableStateOf(initial.favoriteVideoIds)}
     var query by rememberSaveable {mutableStateOf("")}
     var level by rememberSaveable {mutableStateOf(progress.level)}
     var goal by rememberSaveable {mutableIntStateOf(progress.goal)}
-    val summary=MusicTaste(genres,artists,true)
-    fun next(){if(step<3){step++;query=""}else onDone(summary,level,goal)}
+    val summary=MusicTaste(genres,artists,true,favorites)
+    fun next(){if(step<4){step++;query=""}else onDone(summary,level,goal)}
     fun previous(){if(step>if(editing)1 else 0){step--;query=""}else onExit()}
     BackHandler(step>0||editing){previous()}
     Scaffold(containerColor=Ink,topBar={
@@ -133,13 +134,13 @@ internal fun Onboarding(initial:MusicTaste,progress:Progress,editing:Boolean=fal
                 if(!editing)TextButton(onClick={onDone(summary,level,goal)}){Text("Pular",color=Muted)}
             }
             Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                repeat(4){i->Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if(i<=step)Lime else Raised))}
+                repeat(5){i->Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if(i<=step)Lime else Raised))}
             }
         }
     },bottomBar={
         Column(Modifier.fillMaxWidth().background(Ink).navigationBarsPadding().imePadding().padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-            if(step in 1..2)Text(if(step==1)"${genres.size} gêneros selecionados" else "${artists.size} artistas selecionados",color=Muted,fontSize=12.sp,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())
-            Primary(when(step){0->"Começar";1,2->"Continuar";else->if(editing)"Salvar preferências" else "Entrar no Fluentune"},::next,icon=if(step==3)Icons.Rounded.Headphones else Icons.Rounded.ArrowForward)
+            if(step in 1..3)Text(when(step){1->"${genres.size} gêneros selecionados";2->"${artists.size} artistas selecionados";else->"${favorites.size} músicas selecionadas"},color=Muted,fontSize=12.sp,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth())
+            Primary(when(step){0->"Começar";1,2,3->"Continuar";else->if(editing)"Salvar preferências" else "Entrar no Fluentune"},::next,icon=if(step==4)Icons.Rounded.Headphones else Icons.Rounded.ArrowForward)
         }
     }){pad->
         AnimatedContent(step,label="onboarding",modifier=Modifier.padding(pad).fillMaxSize()){page->
@@ -190,6 +191,20 @@ internal fun Onboarding(initial:MusicTaste,progress:Progress,editing:Boolean=fal
                                         }
                                     }
                                     if(pair.size==1)Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        3->{
+                            Header("Quais músicas você ama?","Escolha suas faixas favoritas nesta biblioteca. Você poderá favoritar qualquer música que importar depois.")
+                            MusicPreferences.order(SongCatalog.songs,summary,level).forEach{song->
+                                val chosen=song.videoId in favorites
+                                val shape=RoundedCornerShape(18.dp)
+                                Row(Modifier.fillMaxWidth().clip(shape).background(if(chosen)Jade else Panel).border(1.dp,if(chosen)Lime else Raised,shape).clickable{
+                                    favorites=if(chosen)favorites-song.videoId else favorites+song.videoId
+                                }.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                    VideoArtwork(song.videoId,Modifier.size(74.dp,56.dp))
+                                    Column(Modifier.weight(1f)){Text(song.title,fontWeight=FontWeight.Bold,fontSize=16.sp,lineHeight=20.sp);Text(song.artist,color=Muted,fontSize=12.sp)}
+                                    Icon(if(chosen)Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,if(chosen)"Favorita" else "Favoritar",tint=if(chosen)Lime else Muted)
                                 }
                             }
                         }
