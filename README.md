@@ -3,14 +3,14 @@
 **Inglês em ritmo de vida real.** Aplicativo Android nativo, em português brasileiro, com uma trilha de aprendizagem A0–C2. Esta é a primeira versão de avaliação, não um curso completo nem uma certificação CEFR.
 
 - Lições com explicações de gramática, escuta, escrita, tradução e fala.
-- Frases e versos didáticos originais com leitura em voz alta, flashcards, simulados de diálogo e revisão espaçada.
+- Frases didáticas originais com leitura em voz alta e base instrumental original de 92 BPM, flashcards, simulados de diálogo e revisão espaçada.
 - Indicadores de XP, sequência, progresso por trilha, meta diária e dados locais.
 - Avaliação diagnóstica indicativa (não certificadora). Reconhecimento do Android compara a transcrição, não mede a qualidade fonética.
 - Descoberta musical via links para pesquisas no YouTube, sem armazenar letras comerciais.
 - Funciona offline para o conteúdo e o progresso; áudio depende da voz instalada e reconhecimento pode precisar de rede.
 
 ## Build
-JDK 17, SDK Android 35, Gradle 8.9 e Android Gradle Plugin 8.7.3.
+JDK 17, SDK Android 36, Gradle 8.11.1 e Android Gradle Plugin 8.10.1.
 ```sh
 gradle testDebugUnitTest lintDebug assembleDebug
 ```
