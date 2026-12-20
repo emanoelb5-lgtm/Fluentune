@@ -52,4 +52,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "preview-${{ github.run_number }}" dist/Fluentune.apk dist/SHA256SUMS.txt --target "${{ github.sha }}" --title "Fluentune 0.1.0 • build ${{ github.run_number }}" --notes "APK de avaliação Android. Assinatura de depuração; não é uma distribuição da Play Store." --prerelease
+          gh release create "preview-${{ github.run_number }}" dist/Fluentune.apk dist/SHA256SUMS.txt --target "${{ github.sha }}" --title "Fluentune 0.2.0 • build ${{ github.run_number }}" --notes "APK de avaliação Android. Assinatura de depuração; não é uma distribuição da Play Store." --prerelease

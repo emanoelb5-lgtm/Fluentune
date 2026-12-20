@@ -11,8 +11,8 @@ android {
         minSdk = 26
         // Target Android 14 for the initial sideloadable preview.
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     buildFeatures { compose = true }
     compileOptions {

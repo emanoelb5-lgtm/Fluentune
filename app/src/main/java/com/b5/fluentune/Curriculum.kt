@@ -7,7 +7,7 @@ data class Level(val code: String, val title: String, val description: String, v
 data class Phrase(val en: String, val pt: String)
 data class Lesson(val id: String, val level: String, val title: String, val focus: String, val tip: String, val phrases: List<Phrase>, val scene: String, val response: String)
 data class Question(val id: String, val lessonId: String, val kind: Kind, val prompt: String, val detail: String, val answer: String, val options: List<String> = emptyList(), val audio: String? = null, val explanation: String = "")
-enum class Kind(val title: String) { MEANING("Vocabulário"), WRITE("Escrita"), LISTEN("Escuta"), GAP("Gramática"), SPEAK("Fala"), SCENE("Conversação"), RECALL("Revisão") }
+enum class Kind(val title: String) { MEANING("Vocabulário"), WRITE("Escrita"), LISTEN("Escuta"), GAP("Gramática"), SPEAK("Fala"), SCENE("Conversação"), RECALL("Revisão"), ORDER("Construção de frase"), GRAMMAR("Gramática aplicada"), READING("Leitura"), LISTEN_CHOICE("Compreensão auditiva") }
 
 object Curriculum {
     val levels = listOf(
@@ -56,7 +56,7 @@ C2|Perspectivas em tensão|Qualificação de argumentos|Admittedly reconhece um 
 C2|Estilos e registros|Tom e conotação|Scrutinize é mais intenso que examine; tentative sinaliza provisoriedade. Escolha o registro de acordo com interlocutor e propósito.|The committee will scrutinize the proposal.~O comitê examinará minuciosamente a proposta.|Our assessment remains tentative.~Nossa avaliação continua provisória.|The remark was surprisingly candid.~O comentário foi surpreendentemente franco.|Diga que a avaliação ainda não é definitiva.|Our assessment remains tentative.
 C2|Pensamento crítico|Pressupostos e evidência|Merely limita a relevância de algo; distinguish between evita confundir conceitos; warrants significa justifica.|Correlation does not necessarily imply causation.~Correlação não implica necessariamente causalidade.|We must distinguish between claims and evidence.~Devemos distinguir entre afirmações e evidências.|The discrepancy warrants closer examination.~A discrepância justifica uma análise mais cuidadosa.|Explique por que uma correlação não basta para estabelecer causa.|Correlation does not necessarily imply causation.
 """.trimIndent()
-    val lessons = source.lines().filter { it.isNotBlank() }.mapIndexed { index, line ->
+    val lessons = (source+"\n"+Expansion.source).lines().filter { it.isNotBlank() }.mapIndexed { index, line ->
         val s = line.split('|')
         Lesson("L${index+1}", s[0], s[1], s[2], s[3], s.subList(4,7).map { val p=it.split('~'); Phrase(p[0],p[1]) }, s[7], s[8])
     }
@@ -69,6 +69,7 @@ C2|Pensamento crítico|Pressupostos e evidência|Merely limita a relevância de 
         val words = p[1].en.split(' ')
         val blankIndex = words.indexOfFirst { it.length >= 4 }.coerceAtLeast(0)
         val blank = words[blankIndex].trim('.', '?', '!', ',')
+        val task = Expansion.byLesson.getValue(l.id)
         val gap = words.mapIndexed { i, w -> if (i == blankIndex) "____" else w }.joinToString(" ")
         return listOf(
             Question("${l.id}-0",l.id,Kind.MEANING,"O que esta frase significa?",p[0].en,p[0].pt,choices(p[0].pt,p.drop(1).map{it.pt}+peers.map{it.pt},0),p[0].en,p[0].pt),
@@ -78,18 +79,64 @@ C2|Pensamento crítico|Pressupostos e evidência|Merely limita a relevância de 
             Question("${l.id}-4",l.id,Kind.WRITE,"Escreva em inglês.",p[0].pt,p[0].en,emptyList(),null,p[0].en),
             Question("${l.id}-5",l.id,Kind.SCENE,"O que você diria nesta situação?",l.scene,l.response,choices(l.response,(p.map{it.en}+peers.map{it.en}),5),null,l.response),
             Question("${l.id}-6",l.id,Kind.SPEAK,"Fale em inglês.",p[2].en,p[2].en,emptyList(),p[2].en,p[2].pt),
-            Question("${l.id}-7",l.id,Kind.RECALL,"Traduza sem consultar.","Em inglês: "+p[1].pt,p[1].en,emptyList(),null,p[1].en)
+            Question("${l.id}-7",l.id,Kind.RECALL,"Traduza sem consultar.","Em inglês: "+p[1].pt,p[1].en,emptyList(),null,p[1].en),
+            Question("${l.id}-8",l.id,Kind.ORDER,"Organize as palavras.",p[2].pt,p[2].en,explanation=p[2].en+" — "+p[2].pt),
+            Question("${l.id}-9",l.id,Kind.GRAMMAR,"Complete a nova frase.",task.grammar,task.choices.first(),task.choices.shuffled(kotlin.random.Random(l.id.hashCode()+99)),explanation=l.tip),
+            Question("${l.id}-10",l.id,Kind.READING,task.question,task.reading,task.readingChoices.first(),task.readingChoices.shuffled(kotlin.random.Random(l.id.hashCode()+10)),explanation="Resposta: "+task.readingChoices.first()+". Confira a informação e a inferência no texto."),
+            Question("${l.id}-11",l.id,Kind.LISTEN_CHOICE,"Escute a frase e identifique o sentido.","Ouça sem ler a frase em inglês.",p[2].pt,choices(p[2].pt,p.take(2).map{it.pt}+peers.map{it.pt},11),p[2].en,p[2].en+" — "+p[2].pt)
         )
     }
-    val placement = levels.map { level -> questions.first { q -> q.lessonId == lessons.first{it.level==level.code}.id && q.kind==Kind.WRITE } }
+    // Stable IDs keep revision records from earlier versions intact.
+    val placement by lazy {
+        levels.flatMap { level ->
+            val group=lessons.filter{it.level==level.code}
+            listOf(questions.first{it.lessonId==group.first().id && it.kind==Kind.GRAMMAR},
+                questions.first{it.lessonId==group.last().id && it.kind==Kind.READING})
+        }
+    }
+    fun suggestedLevel(answers:List<Boolean?>):String {
+        val completed=answers.chunked(2).takeWhile{it.size==2 && it.all{answer->answer==true}}.size
+        return levels[completed.coerceAtMost(levels.lastIndex)].code
+    }
+    val reviewQuestions by lazy { questions + SongCatalog.questions }
+    fun forLevel(code:String) = questions.filter{q->lessons.any{it.id==q.lessonId && it.level==code}}
+
 }
 
 fun normalized(s: String): String {
     var str = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
         .replace('’','\'')
-    val contractions = mapOf("i'm" to "i am","you're" to "you are","we're" to "we are","they're" to "they are","it's" to "it is","i've" to "i have","we've" to "we have","i'd" to "i would","we'll" to "we will","i'll" to "i will","you'll" to "you will","can't" to "cannot","don't" to "do not","doesn't" to "does not","wouldn't" to "would not","shouldn't" to "should not","that's" to "that is","she's" to "she has")
+    val contractions = mapOf("i'm" to "i am","you're" to "you are","we're" to "we are","they're" to "they are","i've" to "i have","we've" to "we have","we'll" to "we will","i'll" to "i will","you'll" to "you will","can't" to "cannot","don't" to "do not","doesn't" to "does not","wouldn't" to "would not","shouldn't" to "should not")
     contractions.forEach { (a,b) -> str = str.replace(Regex("\\b"+Regex.escape(a)+"\\b"),b) }
-    return str.replace(Regex("[^a-z0-9 ]")," ").trim().replace(Regex("\\s+")," ")
+    val numbers=listOf("zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty")
+    return str.replace(Regex("[^a-z0-9 ]")," ").trim().replace(Regex("\\s+")," ").split(' ').joinToString(" "){word->word.toIntOrNull()?.takeIf{it in numbers.indices}?.let{numbers[it]}?:word}
 }
-fun correct(answer:String, expected:String) = normalized(answer) == normalized(expected)
+private fun acceptedForms(value:String):Set<String> {
+    var forms=listOf(value.lowercase(Locale.ROOT).replace('’','\''))
+    val ambiguous=Regex("\\b(i|you|he|she|it|we|they)'d\\b|\\b(he|she|it|that|there|who)'s\\b")
+    repeat(5) {
+        if(forms.none{ambiguous.containsMatchIn(it)})return forms.map(::normalized).toSet()
+        forms=forms.flatMap { text->
+            val match=ambiguous.find(text)?:return@flatMap listOf(text)
+            val subject=match.value.substringBefore("'")
+            val expansions=if(match.value.endsWith("'d"))listOf("$subject had","$subject would") else listOf("$subject is","$subject has")
+            expansions.map{text.replaceRange(match.range,it)}
+        }.distinct().take(32)
+    }
+    return forms.map(::normalized).toSet()
+}
+fun correct(answer:String,expected:String)=acceptedForms(answer).any{it in acceptedForms(expected)}
+
+fun wordTokens(sentence:String) = sentence.trim().split(Regex("\\s+")).filter{it.isNotBlank()}
+enum class Skill(val label:String) { VOCABULARY("Vocabulário"), GRAMMAR("Gramática"), READING("Leitura"), LISTENING("Escuta"), WRITING("Escrita"), SPEAKING("Fala"), CONVERSATION("Conversação") }
+fun Kind.skill():Skill = when(this) {
+    Kind.MEANING -> Skill.VOCABULARY
+    Kind.GAP,Kind.GRAMMAR -> Skill.GRAMMAR
+    Kind.READING -> Skill.READING
+    Kind.LISTEN,Kind.LISTEN_CHOICE -> Skill.LISTENING
+    Kind.WRITE,Kind.RECALL,Kind.ORDER -> Skill.WRITING
+    Kind.SPEAK -> Skill.SPEAKING
+    Kind.SCENE -> Skill.CONVERSATION
+}
+
 fun reviewInterval(previous: Int, success: Boolean) = if (!success) 0 else listOf(1, 3, 7, 14, 30, 60)[previous.coerceIn(0,5)]

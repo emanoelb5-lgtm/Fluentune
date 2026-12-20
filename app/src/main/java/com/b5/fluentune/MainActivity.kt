@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,17 +39,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 
-private val Ink = Color(0xFF0F1719)
-private val Panel = Color(0xFF182528)
-private val Raised = Color(0xFF233236)
-private val Foreground = Color(0xFFF3F5EF)
-private val Muted = Color(0xFFB1C1C0)
-private val Lime = Color(0xFFC6F56D)
-private val Coral = Color(0xFFFFA5A5)
-private val SoftBlue = Color(0xFF91C7FF)
-private val Round = RoundedCornerShape(24.dp)
+internal val Ink = Color(0xFF0F1719)
+internal val Panel = Color(0xFF182528)
+internal val Raised = Color(0xFF233236)
+internal val Foreground = Color(0xFFF3F5EF)
+internal val Muted = Color(0xFFB1C1C0)
+internal val Lime = Color(0xFFC6F56D)
+internal val Coral = Color(0xFFFFA5A5)
+internal val SoftBlue = Color(0xFF91C7FF)
+internal val Round = RoundedCornerShape(24.dp)
 private val Palette = darkColorScheme(primary=Lime,onPrimary=Ink,secondary=SoftBlue,background=Ink,onBackground=Foreground,surface=Panel,onSurface=Foreground,onSurfaceVariant=Muted,surfaceVariant=Raised,error=Coral)
-private data class Session(val title:String,val questions:List<Question>,val lesson:Lesson?=null,val placement:Boolean=false)
+private data class Session(val title:String,val questions:List<Question>,val lesson:Lesson?=null,val placement:Boolean=false,val songId:String?=null)
+private data class Outcome(val xp:Int=0,val suggested:String?=null)
 
 class MainActivity : ComponentActivity() {
     private var tts:TextToSpeech?=null
@@ -56,11 +58,14 @@ class MainActivity : ComponentActivity() {
     private val beatPlayer=BeatPlayer()
     private var beatPlaying by mutableStateOf(false)
     private var speechCallback:((String)->Unit)?=null
+    private var speechExpected:String?=null
     private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val text=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        val hypotheses=result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+        val expected=speechExpected
+        val text=hypotheses.firstOrNull{expected!=null&&correct(it,expected)}?:hypotheses.firstOrNull()
         if (result.resultCode==RESULT_OK && !text.isNullOrBlank()) speechCallback?.invoke(text)
         else Toast.makeText(this,"Nenhuma transcrição recebida. Tente novamente.",Toast.LENGTH_SHORT).show()
-        speechCallback=null
+        speechCallback=null;speechExpected=null
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,9 +78,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         val store=ProgressStore(this)
+        val musicStore=MusicStore(this)
         setContent {
             MaterialTheme(colorScheme=Palette) {
-                Fluentune(store, voiceReady, ::say, ::listen, ::youtube, beatPlaying, ::toggleBeat, ::stopBeat)
+                Fluentune(store, musicStore, voiceReady, ::say, ::listen, ::openVideo, beatPlaying, ::toggleBeat, ::stopBeat)
             }
         }
     }
@@ -84,9 +90,9 @@ class MainActivity : ComponentActivity() {
         tts?.setSpeechRate(if(slow) 0.72f else 0.92f)
         tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"fluentune")
     }
-    private fun listen(callback:(String)->Unit) {
+    private fun listen(expected:String,callback:(String)->Unit) {
         try {
-            speechCallback=callback
+            speechCallback=callback;speechExpected=expected
             speech.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-US")
@@ -94,12 +100,13 @@ class MainActivity : ComponentActivity() {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3)
             })
         } catch (_:Exception) {
-            speechCallback=null
+            speechCallback=null;speechExpected=null
             Toast.makeText(this,"Reconhecimento de voz indisponível neste aparelho.",Toast.LENGTH_LONG).show()
         }
     }
-    private fun youtube(query:String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results?search_query="+Uri.encode(query)))) }
+    private fun openVideo(id:String) {
+        if(youtubeVideoId(id)!=id)return
+        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/watch?v="+id))) }
         catch (_:Exception) { Toast.makeText(this,"Não foi possível abrir o YouTube.",Toast.LENGTH_SHORT).show() }
     }
     private fun toggleBeat() {
@@ -114,34 +121,43 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Fluentune(store:ProgressStore, voiceReady:Boolean, say:(String,Boolean)->Unit, listen:((String)->Unit)->Unit, youtube:(String)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit) {
+private fun Fluentune(store:ProgressStore,musicStore:MusicStore, voiceReady:Boolean, say:(String,Boolean)->Unit, listen:(String,(String)->Unit)->Unit, openVideo:(String)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit) {
     var progress by remember { mutableStateOf(store.load()) }
     var tab by remember { mutableIntStateOf(0) }
     var level by remember { mutableStateOf(progress.level) }
     var selected by remember { mutableStateOf<Lesson?>(null) }
     var session by remember { mutableStateOf<Session?>(null) }
+    var selectedSong by remember { mutableStateOf<SongLesson?>(null) }
+    var selectedCustom by remember { mutableStateOf<SavedVideo?>(null) }
     var confirmExit by remember { mutableStateOf(false) }
     fun update(p:Progress) { progress=p; store.save(p) }
-    fun startLesson(l:Lesson) { selected=l }
-    BackHandler(selected!=null || session!=null || tab!=0) {
-        if(session!=null) confirmExit=true else if(selected!=null) selected=null else tab=0
+    fun startLesson(l:Lesson) { selected=l; if(progress.level!=l.level){level=l.level;update(progress.copy(level=l.level))} }
+    fun closeMusic(){selectedSong=null;selectedCustom=null}
+    BackHandler(selected!=null || selectedSong!=null || selectedCustom!=null || session!=null || tab!=0) {
+        if(session!=null) confirmExit=true else if(selected!=null) selected=null else if(selectedSong!=null || selectedCustom!=null)closeMusic() else tab=0
     }
     if(confirmExit) AlertDialog(onDismissRequest={confirmExit=false},title={Text("Sair da prática?")},text={Text("Esta sessão ainda não foi concluída. O progresso anterior permanece salvo.")},confirmButton={TextButton(onClick={confirmExit=false;session=null}){Text("Sair")}},dismissButton={TextButton(onClick={confirmExit=false}){Text("Continuar")}})
     val active=session
     if(active!=null) {
         key(active) {
-            Practice(active,voiceReady,say,listen,onClose={session=null;selected=null},onExit={confirmExit=true}) { answers ->
+            Practice(active,voiceReady,say,listen,onClose={session=null;selected=null;closeMusic()},onExit={confirmExit=true}) { answers ->
                 if(active.placement) {
-                    val consecutive=answers.takeWhile{it==true}.size
-                    val target=Curriculum.levels[consecutive.coerceAtMost(Curriculum.levels.lastIndex)].code
+                    val target=Curriculum.suggestedLevel(answers)
                     update(progress.copy(level=target)); level=target
-                    target
-                } else { update(progress.record(active.questions,answers,active.lesson)); null }
+                    Outcome(suggested=target)
+                } else {
+                    val oldXp=progress.xp
+                    val new=progress.record(active.questions,answers,active.lesson,active.songId)
+                    update(new)
+                    Outcome(xp=new.xp-oldXp)
+                }
             }
         }
     } else if(selected!=null) {
         val l=selected!!
         LessonDetail(l,voiceReady,say,onBack={selected=null},onStart={session=Session(l.title,Curriculum.questionsFor(l),l)})
+    } else if(selectedSong!=null || selectedCustom!=null) {
+        MusicDetail(selectedSong,selectedCustom,musicStore,voiceReady,say,openVideo,onBack=::closeMusic,onPractice={song->session=Session(song.title,SongCatalog.questionsFor(song),songId=song.id)})
     } else Scaffold(containerColor=Ink,bottomBar={
         NavigationBar(containerColor=Panel,tonalElevation=0.dp) {
             listOf("Início" to Icons.Rounded.Home,"Trilha" to Icons.Rounded.Route,"Ritmo" to Icons.Rounded.MusicNote,"Perfil" to Icons.Rounded.Person).forEachIndexed { i,p ->
@@ -152,9 +168,9 @@ private fun Fluentune(store:ProgressStore, voiceReady:Boolean, say:(String,Boole
         Box(Modifier.fillMaxSize().padding(pad)) {
             key(tab) {
                 when(tab) {
-                    0->Home(progress, onLesson=::startLesson,onLevels={tab=1},onReview={val q=progress.dueQuestions().take(12); if(q.isNotEmpty()) session=Session("Revisão espaçada",q)},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
+                    0->Home(progress, onLesson=::startLesson,onLevels={tab=1},onSkill={skill->session=Session(skill?.label?:"Prática adaptativa",progress.skillQuestions(skill))},onMusic={tab=2},onReview={val q=progress.dueQuestions().take(12); if(q.isNotEmpty()) session=Session("Revisão espaçada",q)},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                     1->Trail(progress,level,onLevel={level=it;update(progress.copy(level=it))},onLesson=::startLesson)
-                    2->Rhythm(progress,voiceReady,say,youtube,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)
+                    2->MusicHome(progress,musicStore,onSong={selectedSong=it},onCustom={selectedCustom=it}){Rhythm(progress,voiceReady,say,beatPlaying,toggleBeat,stopBeat,onLesson=::startLesson)}
                     else->Profile(progress,onGoal={update(progress.copy(goal=it))},onPlacement={session=Session("Desafio de nível",Curriculum.placement,placement=true)})
                 }
             }
@@ -163,7 +179,7 @@ private fun Fluentune(store:ProgressStore, voiceReady:Boolean, say:(String,Boole
 }
 
 @Composable
-private fun Page(content:@Composable ColumnScope.()->Unit) {
+internal fun Page(content:@Composable ColumnScope.()->Unit) {
     Column(Modifier.fillMaxSize().background(Ink).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(17.dp),content=content)
 }
 @Composable
@@ -176,54 +192,54 @@ private fun Brand() {
     }
 }
 @Composable
-private fun Header(title:String, subtitle:String) {
+internal fun Header(title:String, subtitle:String) {
     Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Text(title,fontSize=30.sp,fontWeight=FontWeight.Bold,lineHeight=35.sp,letterSpacing=(-.8).sp)
         Text(subtitle,color=Muted,fontSize=15.sp,lineHeight=21.sp)
     }
 }
 @Composable
-private fun Tile(modifier:Modifier=Modifier, color:Color=Panel, onClick:(()->Unit)?=null, content:@Composable ColumnScope.()->Unit) {
+internal fun Tile(modifier:Modifier=Modifier, color:Color=Panel, onClick:(()->Unit)?=null, content:@Composable ColumnScope.()->Unit) {
     val base=modifier.fillMaxWidth().clip(Round).background(color)
     Column(if(onClick==null) base.padding(17.dp) else base.clickable(onClick=onClick).padding(17.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
 }
 @Composable
-private fun Pill(label:String,color:Color=Lime) {
+internal fun Pill(label:String,color:Color=Lime) {
     Box(Modifier.clip(CircleShape).background(color.copy(alpha=.15f)).padding(horizontal=11.dp,vertical=6.dp)) {
         Text(label,color=color,fontSize=11.sp,fontWeight=FontWeight.Bold)
     }
 }
 @Composable
-private fun ProgressLine(value:Float,color:Color=Lime,modifier:Modifier=Modifier) {
+internal fun ProgressLine(value:Float,color:Color=Lime,modifier:Modifier=Modifier) {
     Box(modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(Raised)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(value.coerceIn(0f,1f)).clip(CircleShape).background(color))
     }
 }
 @Composable
-private fun Primary(label:String,onClick:()->Unit,enabled:Boolean=true,icon:ImageVector?=null) {
+internal fun Primary(label:String,onClick:()->Unit,enabled:Boolean=true,icon:ImageVector?=null) {
     Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=55.dp),shape=RoundedCornerShape(17.dp),colors=ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Ink)) {
         if(icon!=null) { Icon(icon,null,Modifier.size(21.dp)); Spacer(Modifier.width(8.dp)) }
         Text(label,fontSize=16.sp,fontWeight=FontWeight.Bold)
     }
 }
 @Composable
-private fun IconBox(icon:ImageVector,color:Color=Lime,size:Int=48) {
+internal fun IconBox(icon:ImageVector,color:Color=Lime,size:Int=48) {
     Box(Modifier.size(size.dp).clip(RoundedCornerShape(15.dp)).background(color.copy(alpha=.15f)),contentAlignment=Alignment.Center) {
         Icon(icon,null,tint=color,modifier=Modifier.size((size*.52).dp))
     }
 }
 @Composable
-private fun SectionTitle(title:String,action:String?=null,onClick:(()->Unit)?=null) {
+internal fun SectionTitle(title:String,action:String?=null,onClick:(()->Unit)?=null) {
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text(title,fontSize=20.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
         if(action!=null && onClick!=null) TextButton(onClick=onClick){Text(action,color=Lime)}
     }
 }
 @Composable
-private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onReview:()->Unit,onPlacement:()->Unit) {
+private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onSkill:(Skill?)->Unit,onMusic:()->Unit,onReview:()->Unit,onPlacement:()->Unit) {
     val level=Curriculum.levels.first { it.code==p.level }
     val group=Curriculum.lessons.filter{it.level==p.level}
-    val next=group.firstOrNull{(p.scores[it.id]?:0)<75}?:group.last()
+    val next=group.firstOrNull{(p.scores[it.id]?:0)<75}?:Curriculum.lessons.firstOrNull{Curriculum.levels.indexOfFirst{lv->lv.code==it.level}>Curriculum.levels.indexOfFirst{lv->lv.code==p.level} && (p.scores[it.id]?:0)<75}?:group.last()
     Page {
         Row(verticalAlignment=Alignment.CenterVertically) {
             Brand(); Spacer(Modifier.weight(1f)); Pill("${p.xp} XP")
@@ -232,7 +248,7 @@ private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onReview:(
         Box(Modifier.fillMaxWidth().clip(Round).background(Brush.linearGradient(listOf(Color(0xFF314D32),Color(0xFF20362D),Panel))).padding(20.dp)) {
             WaveArt(Modifier.align(Alignment.TopEnd).size(110.dp,90.dp))
             Column(verticalArrangement=Arrangement.spacedBy(13.dp)) {
-                Pill("${level.code} • TRILHA ATUAL")
+                Pill("${next.level} • PRÓXIMA LIÇÃO")
                 Text(next.title,fontSize=27.sp,fontWeight=FontWeight.ExtraBold,modifier=Modifier.fillMaxWidth(.80f),lineHeight=31.sp)
                 Text(next.focus,color=Muted,fontSize=14.sp)
                 Primary(if((p.scores[next.id]?:0)>=75) "Praticar de novo" else "Continuar aprendendo",{onLesson(next)},icon=Icons.Rounded.PlayArrow)
@@ -240,7 +256,7 @@ private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onReview:(
         }
         Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             StatTile(Modifier.weight(1f),Icons.Rounded.LocalFireDepartment,"${p.currentStreak}","dias seguidos",Color(0xFFFFCE85))
-            StatTile(Modifier.weight(1f),Icons.Rounded.Flag,"${p.mastered}/${Curriculum.lessons.size}","lições dominadas",SoftBlue)
+            StatTile(Modifier.weight(1f),Icons.Rounded.Flag,"${p.mastered}/${Curriculum.lessons.size}","lições concluídas",SoftBlue)
         }
         Tile {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -254,6 +270,23 @@ private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onReview:(
             ProgressLine(p.daily.toFloat()/p.goal)
         }
         SectionTitle("Pratique mais")
+        Tile(color=Color(0xFF25383A)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                IconBox(Icons.Rounded.Psychology,SoftBlue)
+                Column(Modifier.weight(1f)){Text("Prática adaptativa",fontWeight=FontWeight.Bold,fontSize=18.sp);Text("10 exercícios do seu nível, priorizando revisões e habilidades com menor desempenho.",color=Muted,fontSize=13.sp,lineHeight=19.sp)}
+            }
+            Primary("Começar desafio",{onSkill(null)},icon=Icons.Rounded.PlayArrow)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Skill.entries.forEach{skill->OutlinedButton(onClick={onSkill(skill)}){Text(skill.label)}}
+        }
+        Tile(onClick=onMusic,color=Color(0xFF30364D)){
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)){
+                IconBox(Icons.Rounded.MusicNote,Color(0xFFC4B1FF))
+                Column(Modifier.weight(1f)){Text("Aprenda com música",fontWeight=FontWeight.Bold);Text("12 aulas com vídeos do YouTube",color=Muted,fontSize=13.sp)}
+                Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
+            }
+        }
         Tile(onClick=if(p.dueQuestions().isNotEmpty()) onReview else null) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)) {
                 IconBox(Icons.Rounded.Refresh,SoftBlue)
@@ -275,7 +308,7 @@ private fun Home(p:Progress,onLesson:(Lesson)->Unit,onLevels:()->Unit,onReview:(
     }
 }
 @Composable
-private fun WaveArt(modifier:Modifier) {
+internal fun WaveArt(modifier:Modifier) {
     Canvas(modifier) {
         val bars=listOf(.20f,.42f,.68f,.95f,.55f,.81f,.33f,.52f,.20f)
         bars.forEachIndexed { i,v -> 
@@ -306,7 +339,7 @@ private fun Trail(p:Progress,levelCode:String,onLevel:(String)->Unit,onLesson:(L
             Text(l.title,fontSize=24.sp,fontWeight=FontWeight.Bold)
             Text(l.description,color=Muted)
             ProgressLine(lessons.count{(p.scores[it.id]?:0)>=75}.toFloat()/lessons.size,color)
-            Text("${lessons.count{(p.scores[it.id]?:0)>=75}} de ${lessons.size} lições dominadas",color=Muted,fontSize=13.sp)
+            Text("${lessons.count{(p.scores[it.id]?:0)>=75}} de ${lessons.size} lições concluídas",color=Muted,fontSize=13.sp)
         }
         lessons.forEachIndexed { i,lesson ->
             val score=p.scores[lesson.id]
@@ -315,7 +348,7 @@ private fun Trail(p:Progress,levelCode:String,onLevel:(String)->Unit,onLesson:(L
                     IconBox(if((score?:0)>=75) Icons.Rounded.CheckCircle else Icons.Rounded.Headphones,color,52)
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                         Text(lesson.title,fontWeight=FontWeight.Bold,fontSize=17.sp)
-                        Text(lesson.focus+" • 8 exercícios",color=Muted,fontSize=13.sp)
+                        Text(lesson.focus+" • 12 exercícios",color=Muted,fontSize=13.sp)
                         if(score!=null) Text("Melhor resultado: $score%",color=color,fontSize=12.sp)
                     }
                     Icon(Icons.Rounded.ChevronRight,null,tint=Muted)
@@ -342,7 +375,7 @@ private fun FlowLevels(active:String,onLevel:(String)->Unit) {
     }
 }
 @Composable
-private fun TopBar(label:String,onBack:()->Unit) {
+internal fun TopBar(label:String,onBack:()->Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
         IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"Voltar")}
         Text(label,fontSize=17.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f))
@@ -350,7 +383,7 @@ private fun TopBar(label:String,onBack:()->Unit) {
 }
 @Composable
 private fun LessonDetail(l:Lesson,ready:Boolean,say:(String,Boolean)->Unit,onBack:()->Unit,onStart:()->Unit) {
-    Scaffold(containerColor=Ink,topBar={TopBar("Preparação",onBack)},bottomBar={Column(Modifier.fillMaxWidth().background(Panel).padding(17.dp)){Primary("Iniciar prática • 8 exercícios",onStart,icon=Icons.Rounded.PlayArrow)}}) { pad ->
+    Scaffold(containerColor=Ink,topBar={TopBar("Preparação",onBack)},bottomBar={Column(Modifier.fillMaxWidth().background(Panel).padding(17.dp)){Primary("Iniciar prática • 12 exercícios",onStart,icon=Icons.Rounded.PlayArrow)}}) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
             Pill(l.level+" • "+l.focus)
             Header(l.title,"Leia, ouça e pratique as frases antes do desafio.")
@@ -369,7 +402,7 @@ private fun LessonDetail(l:Lesson,ready:Boolean,say:(String,Boolean)->Unit,onBac
     }
 }
 @Composable
-private fun PhraseCard(phrase:Phrase,ready:Boolean,say:(String,Boolean)->Unit) {
+internal fun PhraseCard(phrase:Phrase,ready:Boolean,say:(String,Boolean)->Unit) {
     var reveal by remember(phrase) { mutableStateOf(false) }
     Tile {
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -383,7 +416,7 @@ private fun PhraseCard(phrase:Phrase,ready:Boolean,say:(String,Boolean)->Unit) {
     }
 }
 @Composable
-private fun Rhythm(p:Progress,ready:Boolean,say:(String,Boolean)->Unit,youtube:(String)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit,onLesson:(Lesson)->Unit) {
+private fun Rhythm(p:Progress,ready:Boolean,say:(String,Boolean)->Unit,beatPlaying:Boolean,toggleBeat:()->Unit,stopBeat:()->Unit,onLesson:(Lesson)->Unit) {
     DisposableEffect(Unit) { onDispose { stopBeat() } }
     val group=Curriculum.lessons.filter{it.level==p.level}
     var index by remember { mutableIntStateOf(0) }
@@ -405,14 +438,7 @@ private fun Rhythm(p:Progress,ready:Boolean,say:(String,Boolean)->Unit,youtube:(
         SectionTitle("Repita cada linha","Outra sessão",{index++})
         l.phrases.forEach{PhraseCard(it,ready,say)}
         Primary("Praticar esta sessão",{onLesson(l)})
-        SectionTitle("Descoberta musical")
-        Tile {
-            Text("Escute músicas e desenvolva vocabulário",fontWeight=FontWeight.Bold,fontSize=17.sp)
-            Text("Abra uma pesquisa externa no YouTube. Escolha faixas e vídeos oficiais e anote palavras novas; o Fluentune não reproduz letras comerciais.",color=Muted,lineHeight=21.sp)
-            listOf("Pop • letras oficiais" to "English pop official lyric videos","Soul • compreensão auditiva" to "English soul songs official lyric videos","Acústico • escuta devagar" to "English acoustic songs official lyric video").forEach { (label,query) ->
-                OutlinedButton(onClick={youtube(query)},modifier=Modifier.fillMaxWidth()){ Icon(Icons.Rounded.OpenInNew,null,Modifier.size(17.dp));Spacer(Modifier.width(8.dp));Text(label) }
-            }
-        }
+
     }
 }
 @Composable
@@ -428,7 +454,7 @@ private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
             Row(horizontalArrangement=Arrangement.SpaceAround,modifier=Modifier.fillMaxWidth()) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.xp}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("XP total",color=Muted,fontSize=13.sp)}
                 Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.currentStreak}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("Sequência",color=Muted,fontSize=13.sp)}
-                Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.mastered}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("Domínio",color=Muted,fontSize=13.sp)}
+                Column(horizontalAlignment=Alignment.CenterHorizontally){Text("${p.mastered}",color=Lime,fontSize=27.sp,fontWeight=FontWeight.Bold);Text("Concluídas",color=Muted,fontSize=13.sp)}
             }
         }
         Tile {
@@ -442,6 +468,25 @@ private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
             ProgressLine(p.daily.toFloat()/p.goal)
             Text("${p.daily} exercícios hoje",color=Muted,fontSize=13.sp)
         }
+        SectionTitle("Aprendizado por habilidade")
+        Skill.entries.forEach{skill->
+            val stat=p.skills[skill.name]?:SkillStat()
+            Tile{
+                Row(verticalAlignment=Alignment.CenterVertically){Text(skill.label,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));Text(if(stat.attempts==0)"Sem dados" else "${stat.accuracy}%",color=Lime)}
+                ProgressLine(stat.accuracy/100f)
+                Text("${stat.right} de ${stat.attempts} primeiras tentativas diárias corretas",color=Muted,fontSize=12.sp)
+            }
+        }
+        SectionTitle("Conquistas")
+        listOf("Primeira lição" to (p.mastered>=1),"Memória consolidada: três lições" to (p.consolidated>=3),"Três aulas musicais concluídas" to (p.songsCompleted>=3),"Sete dias consecutivos" to (p.currentStreak>=7)).forEach{(label,earned)->
+            Tile{
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    IconBox(if(earned)Icons.Rounded.EmojiEvents else Icons.Rounded.Lock,if(earned)Lime else Muted)
+                    Column(Modifier.weight(1f)){Text(label,fontWeight=FontWeight.Bold);Text(if(earned)"Conquistada" else "Ainda não conquistada",color=Muted,fontSize=12.sp)}
+                }
+            }
+        }
+        Text("Lições consolidadas: ${p.consolidated}. Consolidar requer acertos em revisões distribuídas no tempo, não só concluir uma vez.",color=Muted,fontSize=13.sp,lineHeight=19.sp)
         SectionTitle("Evolução por nível")
         Curriculum.levels.forEach { l ->
             val lessons=Curriculum.lessons.filter{it.level==l.code}
@@ -453,12 +498,12 @@ private fun Profile(p:Progress,onGoal:(Int)->Unit,onPlacement:()->Unit) {
         }
         OutlinedButton(onClick=onPlacement,modifier=Modifier.fillMaxWidth()){Text("Refazer desafio de nível")}
         Text("Seus pontos e sessões ficam armazenados neste aparelho. O reconhecimento de fala é fornecido pelo Android e pode utilizar serviços externos.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
-        Text("Fluentune • Versão 0.1.0",color=Muted,fontSize=12.sp)
+        Text("Fluentune • Versão 0.2.0",color=Muted,fontSize=12.sp)
     }
 }
 
 @Composable
-private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,listen:((String)->Unit)->Unit,onClose:()->Unit,onExit:()->Unit,onFinish:(List<Boolean?>)->String?) {
+private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,listen:(String,(String)->Unit)->Unit,onClose:()->Unit,onExit:()->Unit,onFinish:(List<Boolean?>)->Outcome) {
     var index by remember { mutableIntStateOf(0) }
     var input by remember { mutableStateOf("") }
     var checked by remember { mutableStateOf(false) }
@@ -466,7 +511,9 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
     var skipped by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Boolean?>>(emptyList()) }
     var done by remember { mutableStateOf(false) }
-    var suggested by remember { mutableStateOf<String?>(null) }
+    var outcome by remember { mutableStateOf(Outcome()) }
+    var order by remember { mutableStateOf<List<Int>>(emptyList()) }
+    BackHandler(enabled=done){onClose()}
     val questions=session.questions
     if(done) {
         val right=results.count{it==true}
@@ -477,16 +524,27 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
                     Icon(if(session.placement) Icons.Rounded.School else Icons.Rounded.EmojiEvents,null,tint=Lime,modifier=Modifier.size(65.dp))
                 }
                 Text(if(session.placement) "Ponto de partida" else if(score>=75) "Muito bem!" else "Mais um passo!",fontSize=32.sp,fontWeight=FontWeight.ExtraBold,textAlign=TextAlign.Center)
-                Text(if(session.placement) "Indicação de trilha baseada apenas neste pequeno desafio de escrita. Não é uma medida de fluência." else "Sessão concluída. Os erros vão aparecer na revisão espaçada.",color=Muted,textAlign=TextAlign.Center,lineHeight=22.sp)
+                Text(if(session.placement) "Indicação de trilha com 14 questões independentes de leitura e gramática. Não é uma medida de fluência nem uma avaliação de fala." else "Sessão concluída. Os erros vão aparecer na revisão espaçada.",color=Muted,textAlign=TextAlign.Center,lineHeight=22.sp)
                 Tile {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceAround) {
                         Column(horizontalAlignment=Alignment.CenterHorizontally){Text("$score%",fontSize=32.sp,fontWeight=FontWeight.Black,color=Lime);Text("acertos",color=Muted)}
                         Column(horizontalAlignment=Alignment.CenterHorizontally){Text("$right/${questions.size}",fontSize=32.sp,fontWeight=FontWeight.Black);Text("respostas certas",color=Muted)}
                     }
                     ProgressLine(score/100f)
-                    if(!session.placement) Text("+${right*10} XP",color=Lime,fontWeight=FontWeight.Bold)
-                    if(suggested!=null) Text("Trilha sugerida: $suggested",color=Lime,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                    if(!session.placement) Text("+${outcome.xp} XP",color=Lime,fontWeight=FontWeight.Bold)
+                    if(outcome.suggested!=null) Text("Trilha sugerida: ${outcome.suggested}",color=Lime,fontSize=20.sp,fontWeight=FontWeight.Bold)
                     Text("Pulados: ${results.count{it==null}}",color=Muted,fontSize=13.sp)
+                }
+                if(!session.placement){
+                    Tile{
+                        Text("Desempenho da sessão",fontWeight=FontWeight.Bold,fontSize=18.sp)
+                        questions.zip(results).groupBy{it.first.kind.skill()}.forEach{(skill,items)->
+                            val n=items.count{it.second==true}
+                            Row(verticalAlignment=Alignment.CenterVertically){Text(skill.label,Modifier.weight(1f));Text("$n/${items.size}",color=Lime)}
+                            ProgressLine(n.toFloat()/items.size)
+                        }
+                    }
+                    if(results.any{it==false})Text("Reveja os erros em Início → Revisão inteligente.",color=Muted,textAlign=TextAlign.Center)
                 }
             }
         }
@@ -496,12 +554,12 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
     fun next(result:Boolean?) {
         val updated=results+listOf(result)
         results=updated
-        if(index==questions.lastIndex) { suggested=onFinish(updated);done=true }
-        else { index++;input="";checked=false;wasCorrect=false;skipped=false }
+        if(index==questions.lastIndex) { outcome=onFinish(updated);done=true }
+        else { index++;input="";order=emptyList();checked=false;wasCorrect=false;skipped=false }
     }
     fun verify() {
         wasCorrect=correct(input,q.answer)
-        checked=true
+        if(session.placement)next(wasCorrect) else checked=true
     }
     Scaffold(containerColor=Ink,topBar={
         Column(Modifier.background(Ink).padding(horizontal=12.dp,vertical=5.dp)) {
@@ -519,8 +577,8 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
                 if(!wasCorrect) Text("Resposta modelo: ${q.answer}",color=Foreground,fontSize=15.sp,lineHeight=20.sp)
                 Primary(if(index==questions.lastIndex) "Ver resultado" else "Continuar", {next(if(skipped)null else wasCorrect)})
             } else {
-                Primary("Verificar resposta",::verify,enabled=input.isNotBlank())
-                TextButton(onClick={skipped=true;checked=true},modifier=Modifier.fillMaxWidth()){Text("Pular por enquanto",color=Muted)}
+                Primary(if(session.placement)"Responder" else "Verificar resposta",::verify,enabled=input.isNotBlank() && (q.kind!=Kind.ORDER || order.size==wordTokens(q.answer).size))
+                TextButton(onClick={if(session.placement)next(null) else{skipped=true;checked=true}},modifier=Modifier.fillMaxWidth()){Text("Pular por enquanto",color=Muted)}
             }
         }
     }) { pad ->
@@ -547,15 +605,27 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
                         if(checked && option==q.answer) Icon(Icons.Rounded.CheckCircle,"Resposta correta",tint=Lime)
                     }
                 }
+            } else if(q.kind==Kind.ORDER) {
+                val tokens=remember(q.id){wordTokens(q.answer).mapIndexed{index,word->index to word}.shuffled(kotlin.random.Random(q.id.hashCode()))}
+                val words=wordTokens(q.answer)
+                Tile{
+                    Text("Sua frase",fontWeight=FontWeight.Bold)
+                    Text(if(order.isEmpty())"Toque nas palavras na ordem correta." else input,modifier=Modifier.fillMaxWidth().heightIn(min=54.dp),fontSize=20.sp,lineHeight=26.sp,color=if(order.isEmpty())Muted else Foreground)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        OutlinedButton(onClick={order=order.dropLast(1);input=order.joinToString(" "){words[it]}},enabled=!checked&&order.isNotEmpty()){Text("Desfazer")}
+                        TextButton(onClick={order=emptyList();input=""},enabled=!checked&&order.isNotEmpty()){Text("Limpar")}
+                    }
+                }
+                TokenBank(tokens,order,!checked){token->order=order+token;input=order.joinToString(" "){words[it]}}
             } else if(q.kind==Kind.SPEAK) {
                 Tile {
                     Text("Fale a frase em voz alta",fontWeight=FontWeight.Bold,fontSize=17.sp)
-                    Text("O Android irá transcrever o que entendeu. A transcrição será comparada com a frase; isso não avalia sotaque ou fonemas.",color=Muted,lineHeight=21.sp,fontSize=14.sp)
-                    Primary(if(input.isBlank()) "Ativar microfone" else "Tentar novamente",{listen{input=it}},enabled=!checked,icon=Icons.Rounded.Mic)
+                    Text("O Android irá transcrever o que entendeu. O aplicativo compara as possíveis transcrições do reconhecedor com a frase; isso não avalia sotaque ou fonemas.",color=Muted,lineHeight=21.sp,fontSize=14.sp)
+                    Primary(if(input.isBlank()) "Ativar microfone" else "Tentar novamente",{listen(q.answer){input=it}},enabled=!checked,icon=Icons.Rounded.Mic)
                     if(input.isNotBlank()) Text("Transcrição: $input",fontSize=17.sp)
                 }
             } else {
-                OutlinedTextField(value=input,onValueChange={input=it},enabled=!checked,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),label={Text("Resposta em inglês")},placeholder={Text("Digite aqui")},minLines=2,maxLines=4)
+                OutlinedTextField(value=input,onValueChange={input=it.take(400)},enabled=!checked,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(17.dp),label={Text("Resposta em inglês")},placeholder={Text("Digite aqui")},minLines=2,maxLines=4)
                 Text("A atividade compara a redação estudada, aceitando diferenças de pontuação e algumas contrações. Outras traduções podem ser possíveis.",color=Muted,fontSize=12.sp,lineHeight=18.sp)
             }
             AnimatedVisibility(checked) {
@@ -564,6 +634,16 @@ private fun Practice(session:Session,ready:Boolean,say:(String,Boolean)->Unit,li
                     Text(q.explanation.ifBlank{q.answer},color=Foreground,lineHeight=22.sp)
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TokenBank(tokens:List<Pair<Int,String>>,selected:List<Int>,enabled:Boolean,onToken:(Int)->Unit) {
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.fillMaxWidth()){
+        tokens.forEach{(i,word)->
+            OutlinedButton(onClick={onToken(i)},enabled=enabled&&i !in selected,shape=RoundedCornerShape(13.dp),contentPadding=PaddingValues(horizontal=15.dp,vertical=10.dp)){Text(word,fontSize=16.sp)}
         }
     }
 }
