@@ -1,5 +1,8 @@
 package com.b5.fluentune
 
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,16 +19,64 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Small memory-only cache of official video thumbnails, downloaded on IO. */
+private object VideoThumbnails{
+    private val cache=object:LruCache<String,ImageBitmap>(5*1024*1024){
+        override fun sizeOf(key:String,value:ImageBitmap)=value.width*value.height*4
+    }
+    private val slots=kotlinx.coroutines.sync.Semaphore(4)
+    suspend fun get(id:String):ImageBitmap? {
+        cache.get(id)?.let{return it}
+        slots.acquire()
+        try{
+            cache.get(id)?.let{return it}
+            return withContext(Dispatchers.IO){
+                val url=YouTubeIntegration.thumbnailUrl(id)?:return@withContext null
+                var connection:HttpURLConnection?=null
+                try{
+                    connection=(URL(url).openConnection() as HttpURLConnection).apply{
+                        connectTimeout=6000;readTimeout=7000;instanceFollowRedirects=false
+                        setRequestProperty("User-Agent","Fluentune/0.4.0")
+                    }
+                    if(connection.responseCode!=200)return@withContext null
+                    val bytes=connection.inputStream.use{input->
+                        val out=java.io.ByteArrayOutputStream();val buf=ByteArray(4096)
+                        while(true){
+                            val n=input.read(buf);if(n<0)break
+                            if(out.size()+n>768*1024)return@withContext null
+                            out.write(buf,0,n)
+                        };out.toByteArray()
+                    }
+                    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                    BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+                    if(bounds.outWidth<=0||bounds.outHeight<=0||bounds.outWidth>1200||bounds.outHeight>1200)return@withContext null
+                    val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.asImageBitmap()?:return@withContext null
+                    cache.put(id,bitmap);bitmap
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){null}
+                finally{connection?.disconnect()}
+            }
+        }finally{slots.release()}
+    }
+}
+
 @Composable
 internal fun VideoArtwork(videoId:String,modifier:Modifier=Modifier){
-    SubcomposeAsyncImage(model=YouTubeIntegration.thumbnailUrl(videoId),contentDescription="Miniatura do vídeo no YouTube",contentScale=ContentScale.Crop,modifier=modifier.clip(RoundedCornerShape(14.dp)).background(Raised),
-        loading={Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Icon(Icons.Rounded.MusicNote,null,tint=Muted)}},
-        error={Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Icon(Icons.Rounded.MusicNote,null,tint=Lime)}})
+    var bitmap by remember(videoId){mutableStateOf<ImageBitmap?>(null)}
+    LaunchedEffect(videoId){bitmap=VideoThumbnails.get(videoId)}
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Raised),contentAlignment=Alignment.Center){
+        val image=bitmap
+        if(image!=null)Image(image,"Miniatura do vídeo no YouTube",modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        else Icon(Icons.Rounded.MusicNote,null,tint=Lime)
+    }
 }
 
 @Composable
